@@ -59,6 +59,10 @@ var BENCH_MANIFEST = {
       "bytes": 21971
     },
     {
+      "slug": "minimax-m4",
+      "bytes": 18657
+    },
+    {
       "slug": "mistral-large-4-0",
       "bytes": 14557
     },
