@@ -67,8 +67,12 @@ var BENCH_MANIFEST = {
       "bytes": 14557
     },
     {
-      "slug": "muse-ember",
+      "slug": "muse-ember-1.0",
       "bytes": 11014
+    },
+    {
+      "slug": "muse-ember-1.1",
+      "bytes": 15942
     },
     {
       "slug": "muse-spark-open",
