@@ -107,6 +107,10 @@ var BENCH_MANIFEST = {
       "bytes": 31379
     },
     {
+      "slug": "qwen4-35b-a3b-vora-high",
+      "bytes": 17773
+    },
+    {
       "slug": "tencent-hy4",
       "bytes": 25986
     },

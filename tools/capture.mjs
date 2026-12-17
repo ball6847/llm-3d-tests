@@ -9,6 +9,7 @@
    ========================================================================= */
 
 import { createRequire } from 'node:module';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -24,14 +25,21 @@ export function resolvePlaywright() {
   try {
     return require('playwright');
   } catch {
-    return require('/home/ball6847/Projects/personal/pi-web/node_modules/playwright');
+    return require('/Users/ball6847/Projects/personal/pi-web/node_modules/playwright');
   }
+}
+
+export function resolveChrome() {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
+  const mac = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  if (!process.env.CHROME_PATH && fs.existsSync(mac)) return mac;
+  return '/bin/google-chrome';
 }
 
 export async function launchBrowser() {
   const pw = resolvePlaywright();
   return pw.chromium.launch({
-    executablePath: process.env.CHROME_PATH || '/bin/google-chrome',
+    executablePath: resolveChrome(),
     headless: true,
     args: ['--enable-unsafe-swiftshader', '--hide-scrollbars', '--force-color-profile=srgb'],
   });
