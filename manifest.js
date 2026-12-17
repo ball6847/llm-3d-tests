@@ -63,6 +63,10 @@ var BENCH_MANIFEST = {
       "bytes": 18657
     },
     {
+      "slug": "mistral-5-nano-high",
+      "bytes": 17830
+    },
+    {
       "slug": "mistral-large-4-0",
       "bytes": 14557
     },
