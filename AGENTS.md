@@ -82,3 +82,10 @@ Open the pages and look at them before reporting a change done. Check that the
 model count matches the number of files in the selected collection, that a new
 card shows a real thumbnail, that clicking a card opens the right scene, and
 that the viewer's collection and model selects list the new model.
+
+After adding a result, always commit and push to `main`, then keep polling the
+live site until the change appears there (live `manifest.js` contains the new
+slug and the result URL returns 200). Do not stop at a local-only sync. Note:
+Pages serves `manifest.js` with `cache-control: max-age=600`, so a browser may
+show the old grid for up to 10 minutes — poll with a cache-busting fetch and
+tell the user to hard-reload if their browser still shows the old count.
