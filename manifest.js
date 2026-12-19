@@ -83,6 +83,10 @@ var BENCH_MANIFEST = {
       "bytes": 15942
     },
     {
+      "slug": "muse-glimmer-1.5-nvfp4-xhigh",
+      "bytes": 15148
+    },
+    {
       "slug": "muse-spark-open",
       "bytes": 23841
     },

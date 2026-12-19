@@ -25,7 +25,11 @@ export function resolvePlaywright() {
   try {
     return require('playwright');
   } catch {
-    return require('/Users/ball6847/Projects/personal/pi-web/node_modules/playwright');
+    try {
+      return require('/Users/ball6847/Projects/personal/pi-web/node_modules/playwright');
+    } catch {
+      return require('/home/ball6847/Projects/personal/pi-web/node_modules/playwright');
+    }
   }
 }
 
