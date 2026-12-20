@@ -83,11 +83,15 @@ var BENCH_MANIFEST = {
       "bytes": 15942
     },
     {
-      "slug": "muse-glimmer-1.5-bartowski-iq3_m-xhigh-llamacpp-kvq4",
+      "slug": "muse-glimmer-1.5-bartowski-iq3_m-xhigh-llamacpp-q4_0",
       "bytes": 11118
     },
     {
-      "slug": "muse-glimmer-1.5-int4-xhigh-llamacpp-kvq4",
+      "slug": "muse-glimmer-1.5-bartowski-iq3_m-xhigh-llamacpp-q8_0",
+      "bytes": 12496
+    },
+    {
+      "slug": "muse-glimmer-1.5-int4-xhigh-llamacpp-q4_0",
       "bytes": 15122
     },
     {
