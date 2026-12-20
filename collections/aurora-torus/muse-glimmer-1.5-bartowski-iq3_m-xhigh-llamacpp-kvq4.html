@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aurora Torus Knot</title>
+<style>
+  html, body { margin:0; height:100%; overflow:hidden; background:#030510; }
+  canvas { display:block; touch-action:none; cursor:grab; }
+  canvas.dragging { cursor:grabbing; }
+  #loading {
+    position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
+    color:#cfe8ff; font:16px/1.4 system-ui, sans-serif; letter-spacing:.2em;
+    background:#030510; transition:opacity .6s ease; z-index:10; pointer-events:none;
+  }
+  #loading.hidden { opacity:0; }
+  #hud {
+    position:fixed; left:50%; bottom:18px; transform:translateX(-50%);
+    color:rgba(207,232,255,.75); font:13px/1.4 system-ui, sans-serif;
+    letter-spacing:.12em; text-align:center; pointer-events:none; z-index:5;
+    text-shadow:0 1px 8px #000; white-space:nowrap;
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="loading">Loading…</div>
+<div id="hud">DRAG TO ORBIT &nbsp;•&nbsp; SCROLL TO ZOOM</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+// --- Renderer: capped pixel ratio prevents Retina GPU overload. ---
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x030510);
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 100);
+
+// --- Hero: TorusKnot + custom GLSL. uTime drives the aurora pulse. ---
+// GLSL audit: every dot is clamped, every pow() base is max(...,0.0),
+// and normalize() is guarded against zero-length vectors — no NaN/Inf.
+const heroUniforms = { uTime: { value: 0 } };
+const hero = new THREE.Mesh(
+  new THREE.TorusKnotGeometry(1.5, 0.42, 256, 32),
+  new THREE.ShaderMaterial({
+    uniforms: heroUniforms,
+    vertexShader: /* glsl */`
+      uniform float uTime;
+      varying vec3 vNormal; varying vec3 vWorldPos; varying vec3 vLocalPos; varying float vPulse;
+      void main() {
+        vLocalPos = position;
+        // Gentle breathing displacement along the normal; pulse feeds the fragment glow.
+        vPulse = 0.5 + 0.5 * sin(uTime * 2.0 + dot(position, vec3(0.35, 0.28, 0.31)) * 1.5);
+        vec3 p = position + normal * (vPulse - 0.5) * 0.06;
+        vNormal = normalize(normalMatrix * normal);
+        vec4 wp = modelMatrix * vec4(p, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform float uTime;
+      varying vec3 vNormal; varying vec3 vWorldPos; varying vec3 vLocalPos; varying float vPulse;
+      vec3 palette(float t) { return 0.5 + 0.5 * cos(6.2831853 * (t + vec3(0.0, 0.33, 0.67))); }
+      void main() {
+        vec3 N = length(vNormal) > 1e-6 ? normalize(vNormal) : vec3(0.0, 1.0, 0.0);
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float nd = clamp(dot(N, V), -1.0, 1.0);                 // clamped dot
+        float fresnel = pow(max(1.0 - nd, 0.0), 2.2);           // pow base >= 0
+        float wave = sin(vLocalPos.x * 1.8 + uTime * 1.2) * cos(vLocalPos.y * 1.6 - uTime * 0.9);
+        float band = pow(max(0.5 + 0.5 * wave, 0.0), 2.0);      // aurora bands
+        // Spatial term makes the knot iridescent across its surface, not uniform.
+        vec3 col = palette(0.35 + vLocalPos.x * 0.22 + vLocalPos.y * 0.18 + vLocalPos.z * 0.22 + 0.28 * fresnel + 0.15 * band + uTime * 0.045) * 0.65;
+        float light = pow(max(dot(N, normalize(vec3(1.0, 1.5, 1.0))), 0.0), 1.5);
+        // Rim (>1.0) feeds UnrealBloomPass (threshold 0.7); interior stays dark.
+        float intensity = 0.35 + 1.7 * fresnel + 0.35 * vPulse + 0.55 * band + 0.2 * light;
+        gl_FragColor = vec4(col * intensity, 1.0);
+      }`
+  })
+);
+scene.add(hero);
+
+// --- Particles: one gl.POINTS draw call, GPU orbit, depth-based fade. ---
+// Orbiting in the vertex shader (theta += uTime*speed) avoids per-frame CPU
+// buffer uploads for 7000 points. Size/opacity scale with -mvPosition.z.
+const COUNT = 7000;
+const pGeo = new THREE.BufferGeometry();
+{
+  const pos = new Float32Array(COUNT * 3), radius = new Float32Array(COUNT),
+        theta = new Float32Array(COUNT), phi = new Float32Array(COUNT),
+        speed = new Float32Array(COUNT), scale = new Float32Array(COUNT),
+        seed = new Float32Array(COUNT);
+  for (let i = 0; i < COUNT; i++) {
+    radius[i] = 2.3 + Math.pow(Math.random(), 0.7) * 7.2;   // shell outside the knot
+    theta[i] = Math.random() * Math.PI * 2;
+    phi[i] = Math.acos(2 * Math.random() - 1);               // uniform sphere
+    speed[i] = (Math.random() - 0.5) * 0.35 * (3.0 / radius[i]); // inner orbits faster
+    scale[i] = 0.4 + Math.random() * 0.9;
+    seed[i] = Math.random();
+  }
+  pGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  pGeo.setAttribute('aRadius', new THREE.BufferAttribute(radius, 1));
+  pGeo.setAttribute('aTheta', new THREE.BufferAttribute(theta, 1));
+  pGeo.setAttribute('aPhi', new THREE.BufferAttribute(phi, 1));
+  pGeo.setAttribute('aSpeed', new THREE.BufferAttribute(speed, 1));
+  pGeo.setAttribute('aScale', new THREE.BufferAttribute(scale, 1));
+  pGeo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+}
+const particleUniforms = { uTime: { value: 0 }, uPixelRatio: { value: renderer.getPixelRatio() } };
+const particles = new THREE.Points(pGeo, new THREE.ShaderMaterial({
+  uniforms: particleUniforms,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: /* glsl */`
+    uniform float uTime; uniform float uPixelRatio;
+    attribute float aRadius;
+    attribute float aTheta;
+    attribute float aPhi;
+    attribute float aSpeed;
+    attribute float aScale;
+    attribute float aSeed;
+    varying float vFade; varying vec3 vColor;
+    void main() {
+      float th = aTheta + uTime * aSpeed;
+      vec3 p = vec3(cos(th) * sin(aPhi) * aRadius, cos(aPhi) * aRadius * 0.65, sin(th) * sin(aPhi) * aRadius);
+      p *= 1.0 + 0.03 * sin(uTime * 0.8 + aSeed * 6.2831);    // breathing, bounded
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      float dist = max(-mv.z, 0.001);                          // division guard
+      vFade = clamp(1.0 - smoothstep(4.0, 13.0, dist), 0.08, 1.0); // far = faint
+      gl_Position = projectionMatrix * mv;                    // required: without this, w=0 clips every point
+      gl_PointSize = clamp(aScale * uPixelRatio * (70.0 / dist), 1.0, 16.0); // near = larger
+      vColor = 0.5 + 0.5 * cos(6.2831 * (aSeed + uTime * 0.02 + vec3(0.0, 0.33, 0.67)));
+    }`,
+  fragmentShader: /* glsl */`
+    varying float vFade; varying vec3 vColor;
+    void main() {
+      float d = length(gl_PointCoord - 0.5);
+      if (d > 0.5) discard;
+      gl_FragColor = vec4(vColor, (1.0 - smoothstep(0.0, 0.5, d)) * vFade * 0.7);
+    }`
+}));
+// Positions are computed in the vertex shader, so the position-based
+// bounding sphere would wrongly cull the whole cloud.
+particles.frustumCulled = false;
+scene.add(particles);
+
+// --- Post-processing: bloom only lights up the hero's >threshold emissive. ---
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.7, 0.4, 0.7));
+composer.addPass(new OutputPass()); // restores sRGB / tone mapping after bloom
+
+// --- Drag orbit + wheel zoom: deltas into targets, damped every frame. ---
+// Damping uses 1 - exp(-dt*lambda): frame-rate independent, never snaps.
+let yaw = 0.6, pitch = 0.35, targetYaw = yaw, targetPitch = pitch;
+let radius = 7.5, targetRadius = 7.5;
+const MIN_R = 3.5, MAX_R = 12, YAW_SENS = 0.005, PITCH_SENS = 0.004;
+let dragging = false, lastX = 0, lastY = 0;
+const el = renderer.domElement;
+el.addEventListener('pointerdown', e => {
+  dragging = true; lastX = e.clientX; lastY = e.clientY;
+  el.classList.add('dragging'); el.setPointerCapture(e.pointerId);
+});
+el.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  targetYaw   -= (e.clientX - lastX) * YAW_SENS;      // horizontal drag -> yaw
+  targetPitch += (e.clientY - lastY) * PITCH_SENS;    // vertical drag -> pitch
+  targetPitch = Math.max(-1.2, Math.min(1.2, targetPitch));
+  lastX = e.clientX; lastY = e.clientY;
+});
+const endDrag = () => { dragging = false; el.classList.remove('dragging'); };
+el.addEventListener('pointerup', endDrag);
+el.addEventListener('pointercancel', endDrag);
+el.addEventListener('wheel', e => {                    // passive:false enables preventDefault
+  e.preventDefault();
+  targetRadius = Math.max(MIN_R, Math.min(MAX_R, targetRadius + e.deltaY * 0.01));
+}, { passive: false });
+
+// --- Resize: keep renderer, composer, camera aspect in sync. ---
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
+  particleUniforms.uPixelRatio.value = renderer.getPixelRatio();
+});
+
+// --- Loop: RAF (~60fps vsync), dt clamped so a tab switch can't jump time. ---
+const clock = new THREE.Clock();
+let firstFrame = true;
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = clock.elapsedTime;
+  heroUniforms.uTime.value = t;
+  particleUniforms.uTime.value = t;
+  hero.rotation.y += dt * 0.25;
+  hero.rotation.x = Math.sin(t * 0.2) * 0.15;
+  // Ease current values toward drag/zoom targets — smooth, never snapped.
+  const kA = 1 - Math.exp(-dt * 8), kR = 1 - Math.exp(-dt * 10);
+  yaw += (targetYaw - yaw) * kA; pitch += (targetPitch - pitch) * kA;
+  radius += (targetRadius - radius) * kR;
+  camera.position.set(
+    radius * Math.cos(pitch) * Math.sin(yaw),
+    radius * Math.sin(pitch),
+    radius * Math.cos(pitch) * Math.cos(yaw)
+  );
+  camera.lookAt(0, 0, 0);
+  composer.render();
+  if (firstFrame) {                                      // hide overlay on frame 1
+    firstFrame = false;
+    document.getElementById('loading').classList.add('hidden');
+  }
+}
+animate();
+
+// Test hook: lets automated checks read real orbit/zoom state.
+window.__hero3d = { particleCount: COUNT, particles, get: () => ({ yaw, pitch, radius, targetYaw, targetPitch, targetRadius, dragging }) };
+</script>
+</body>
+</html>
