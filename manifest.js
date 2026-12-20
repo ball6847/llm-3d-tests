@@ -91,7 +91,7 @@ var BENCH_MANIFEST = {
       "bytes": 15016
     },
     {
-      "slug": "muse-glimmer-1.5-nvfp4-xhigh",
+      "slug": "muse-glimmer-1.5-nvfp4-xhigh-muse-inference",
       "bytes": 15148
     },
     {
