@@ -99,6 +99,10 @@ var BENCH_MANIFEST = {
       "bytes": 15016
     },
     {
+      "slug": "muse-glimmer-1.5-ista-daslab-gsq-rco-iq3_s-xhigh-llamacpp-q8_0",
+      "bytes": 12978
+    },
+    {
       "slug": "muse-glimmer-1.5-nvfp4-xhigh-muse-inference",
       "bytes": 15148
     },
