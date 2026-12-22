@@ -143,6 +143,10 @@ var BENCH_MANIFEST = {
       "bytes": 17773
     },
     {
+      "slug": "subq-savant-1.5-max",
+      "bytes": 49948
+    },
+    {
       "slug": "tencent-hy4",
       "bytes": 25986
     },
