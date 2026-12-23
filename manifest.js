@@ -107,6 +107,10 @@ var BENCH_MANIFEST = {
       "bytes": 15148
     },
     {
+      "slug": "muse-spark-1.3-max",
+      "bytes": 15836
+    },
+    {
       "slug": "muse-spark-open",
       "bytes": 23841
     },
