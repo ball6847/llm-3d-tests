@@ -119,6 +119,10 @@ var BENCH_MANIFEST = {
       "bytes": 17978
     },
     {
+      "slug": "muse-wonder-full-1.0-max",
+      "bytes": 19812
+    },
+    {
       "slug": "nemotron-3.5-super-vl",
       "bytes": 12284
     },

@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Aurora Knot — Interactive 3D</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; background: #030309; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: rgba(235, 240, 255, .92);
+  }
+  canvas { display: block; cursor: grab; touch-action: none; }
+  canvas:active { cursor: grabbing; }
+
+  /* Loading overlay: confirms init is in progress; JS fades it out after frame 1. */
+  #loader {
+    position: fixed; inset: 0; z-index: 20;
+    display: grid; place-items: center;
+    background: #030309;
+    font-size: 15px; letter-spacing: .35em; text-transform: uppercase;
+    transition: opacity .9s ease;
+  }
+  #loader.hidden { opacity: 0; pointer-events: none; }
+
+  /* UI chrome is pointer-transparent so it never blocks drag-orbit input. */
+  .ui { position: fixed; z-index: 10; pointer-events: none; user-select: none; }
+  .title { top: 28px; left: 50%; transform: translateX(-50%); text-align: center; }
+  .title h1 {
+    font-size: clamp(20px, 3.2vw, 34px); font-weight: 650; letter-spacing: .42em;
+    text-transform: uppercase; text-indent: .42em;
+    text-shadow: 0 0 24px rgba(90, 180, 255, .55);
+  }
+  .title p { margin-top: 8px; font-size: 12px; letter-spacing: .22em; color: rgba(190, 210, 255, .72); text-transform: uppercase; }
+  .hint {
+    left: 50%; bottom: 26px; transform: translateX(-50%); white-space: nowrap;
+    font-size: 12px; letter-spacing: .18em; text-transform: uppercase; color: rgba(205, 220, 255, .78);
+    padding: 10px 18px; border: 1px solid rgba(140, 170, 255, .22); border-radius: 999px;
+    background: rgba(8, 12, 30, .38); backdrop-filter: blur(8px);
+  }
+  @media (max-width: 560px) {
+    .hint { font-size: 10px; }
+    .title p { display: none; }
+    .title h1 { font-size: 18px; letter-spacing: .28em; text-indent: .28em; white-space: nowrap; }
+  }
+</style>
+
+<!-- Import map: bare "three" / "three/addons/" specifiers resolve to the CDN build.
+     No build step and no local node_modules needed. -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="loader" role="status">Loading…</div>
+
+<div class="ui title">
+  <h1>Aurora Knot</h1>
+  <p>Procedural shader &middot; Bloom &middot; Particles</p>
+</div>
+<div class="ui hint">Drag to orbit &nbsp;&middot;&nbsp; Scroll to zoom</div>
+
+<script>
+  // Graceful fallback: if the CDN / WebGL never yields a first frame,
+  // replace the endless spinner text with an actionable message.
+  setTimeout(() => {
+    if (!window.__sceneReady) {
+      const el = document.getElementById('loader');
+      el.classList.remove('hidden');
+      el.textContent = 'Could not start WebGL — check connection / browser WebGL support.';
+      el.style.letterSpacing = '.08em';
+      el.style.textTransform = 'none';
+      el.style.padding = '0 24px';
+      el.style.textAlign = 'center';
+    }
+  }, 10000);
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+try { init(); } catch (err) {
+  console.error(err);
+  const el = document.getElementById('loader');
+  el.classList.remove('hidden');
+  el.textContent = 'WebGL failed to initialize.';
+}
+
+function init() {
+  // ---------- Renderer ----------
+  // Cap DPR at 2: full Retina resolution quadruples fragment work for little visual gain.
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setClearColor(0x030309, 1);
+  // ACES gives filmic roll-off so HDR values (>1) bloom instead of clipping to flat white.
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
+  renderer.domElement.setAttribute('aria-label', 'Interactive 3D aurora torus knot. Drag to orbit, scroll to zoom.');
+  document.body.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 100);
+  // Portrait screens lose horizontal FOV at a fixed vertical FOV, which
+  // would crop the hero at the sides — widen the FOV there instead.
+  const fitFov = () => { camera.fov = camera.aspect < 1 ? 78 : 55; };
+  fitFov();
+  camera.updateProjectionMatrix(); // fov changes need this to take effect
+
+  // ---------- Hero: torus knot with a custom iridescent shader ----------
+  // A ShaderMaterial (vs. a lit standard material) lets colour, fresnel rim and
+  // surface pulsation all be driven analytically by uTime — no textures needed.
+  const heroUniforms = { uTime: { value: 0 } };
+  const heroMaterial = new THREE.ShaderMaterial({
+    uniforms: heroUniforms,
+    vertexShader: /* glsl */`
+      uniform float uTime;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      varying vec3 vLocal;
+      varying float vPulse;
+
+      void main() {
+        vLocal = position;
+        // Travelling sine wave pulses the surface along its normal, so the
+        // knot appears to breathe without ever losing its silhouette.
+        float wave = sin(uTime * 2.0 + position.x * 3.0 + position.y * 4.0 + position.z * 2.0);
+        vPulse = wave * 0.5 + 0.5;
+        vec3 displaced = position + normal * wave * 0.07;
+
+        vec4 mv = modelViewMatrix * vec4(displaced, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mv.xyz); // view-space: camera looks down -Z
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */`
+      uniform float uTime;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      varying vec3 vLocal;
+      varying float vPulse;
+
+      // Aurora gradient: four saturated stops (teal -> blue -> violet ->
+      // magenta) blended cyclically, so hues stay jewel-toned instead of
+      // washing through pastel rainbow. No texture lookups needed.
+      vec3 palette(float t) {
+        t = fract(t);
+        vec3 col = mix(vec3(0.02, 0.85, 0.70), vec3(0.05, 0.35, 1.00), smoothstep(0.00, 0.33, t));
+        col = mix(col, vec3(0.55, 0.15, 1.00), smoothstep(0.33, 0.62, t));
+        col = mix(col, vec3(1.00, 0.20, 0.60), smoothstep(0.62, 0.84, t));
+        col = mix(col, vec3(0.02, 0.85, 0.70), smoothstep(0.84, 1.00, t)); // wrap seamlessly
+        return col;
+      }
+
+      void main() {
+        vec3 N = normalize(vNormal);
+        vec3 V = normalize(vViewDir);
+
+        // Fresnel: grazing angles glow strongest — the classic thin-film /
+        // soap-bubble cue that sells iridescence.
+        // clamp(): dot() can round above 1.0, and pow(negative) is NaN —
+        // NaNs in the HDR target spread through the bloom blur and blacken the frame.
+        float fresnel = pow(clamp(1.0 - abs(dot(N, V)), 0.0, 1.0), 2.4);
+
+        // Cheap fake diffuse keeps the form readable under the colour shift.
+        float diffuse = 0.35 + 0.65 * max(dot(N, normalize(vec3(0.5, 0.8, 0.6))), 0.0);
+
+        // Bands crawl over the surface over time; fresnel bends the hue at edges.
+        float bands = (vLocal.x + vLocal.y * 1.4 + vLocal.z * 0.7) * 0.80
+                    - uTime * 0.12 + fresnel * 0.55 + vPulse * 0.18;
+        vec3 base = palette(bands);
+
+        // Body stays dark in linear space (~0.34): ACES + sRGB in OutputPass
+        // lift it roughly 2x, so brighter values would gamma-wash to pastel.
+        // Rim is pushed above 1.0 so UnrealBloomPass picks it up while the
+        // body of the knot stays richly coloured, not blown out.
+        vec3 color = base * diffuse * 0.34
+                   + base * fresnel * 1.7
+                   + vec3(0.45, 0.75, 1.0) * pow(vPulse, 3.0) * 0.12;
+        gl_FragColor = vec4(color, 1.0);
+      }
+    `,
+  });
+
+  // High segment counts: vertex displacement needs dense vertices to look smooth.
+  const heroGeometry = new THREE.TorusKnotGeometry(1.35, 0.42, 320, 48);
+  const hero = new THREE.Mesh(heroGeometry, heroMaterial);
+  scene.add(hero);
+
+  // ---------- Halo: cheap atmosphere shell ----------
+  // A BackSide sphere whose alpha peaks at the silhouette fakes volumetric
+  // glow for a few hundred triangles — far cheaper than real volumetrics.
+  const haloMaterial = new THREE.ShaderMaterial({
+    uniforms: heroUniforms, // share the clock so halo and hero stay in sync
+    side: THREE.BackSide,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */`
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */`
+      uniform float uTime;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      void main() {
+        float x = clamp(1.0 - abs(dot(normalize(vNormal), normalize(vViewDir))), 0.0, 1.0);
+        // Concentrate near the silhouette (pow 3) but fade back out before
+        // x = 1, so the halo has no hard circular edge where geometry ends.
+        // (Written as 1.0 - smoothstep: reversed smoothstep edges are
+        // undefined behaviour in the GLSL spec.)
+        float rim = pow(x, 5.0) * (1.0 - smoothstep(0.78, 1.0, x));
+        float breathe = 0.85 + 0.15 * sin(uTime * 1.6);
+        vec3 tint = mix(vec3(0.15, 0.45, 1.0), vec3(0.75, 0.25, 1.0), x);
+        gl_FragColor = vec4(tint * rim * 0.85 * breathe, rim * 0.85 * breathe);
+      }
+    `,
+  });
+  const haloGeometry = new THREE.SphereGeometry(2.7, 48, 48);
+  const halo = new THREE.Mesh(haloGeometry, haloMaterial);
+  scene.add(halo);
+
+  // ---------- Particle field: ONE THREE.Points draw call ----------
+  // BufferGeometry + gl.POINTS renders thousands of particles in a single
+  // draw call; individual meshes would mean thousands of draw calls.
+  const COUNT = 7000;
+  const positions = new Float32Array(COUNT * 3);
+  const seeds = new Float32Array(COUNT);
+  const scales = new Float32Array(COUNT);
+
+  for (let i = 0; i < COUNT; i++) {
+    // Spherical shell (3–9 units) flattened toward the equator: reads as an
+    // orbiting disc of dust rather than a uniform star ball.
+    const r = 3 + Math.pow(Math.random(), 1.4) * 6;
+    const theta = Math.random() * Math.PI * 2;
+    const y = (Math.random() * 2 - 1) * r * 0.38;
+    const ring = Math.sqrt(Math.max(r * r - y * y, 0));
+    positions[i * 3]     = Math.cos(theta) * ring;
+    positions[i * 3 + 1] = y;
+    positions[i * 3 + 2] = Math.sin(theta) * ring;
+    seeds[i] = Math.random();
+    scales[i] = 0.6 + Math.random() * 1.9;
+  }
+
+  const particleGeometry = new THREE.BufferGeometry();
+  particleGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  particleGeometry.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
+  particleGeometry.setAttribute('aScale', new THREE.BufferAttribute(scales, 1));
+
+  const particleUniforms = {
+    uTime: { value: 0 },
+    uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
+  };
+  const particleMaterial = new THREE.ShaderMaterial({
+    uniforms: particleUniforms,
+    transparent: true,
+    depthWrite: false, // additive sprites must not occlude each other
+    blending: THREE.AdditiveBlending, // overlapping dust accumulates into glow
+    vertexShader: /* glsl */`
+      uniform float uTime;
+      uniform float uPixelRatio;
+      attribute float aSeed;
+      attribute float aScale;
+      varying vec3 vColor;
+      varying float vAlpha;
+
+      // Match the hero's aurora family (teal -> blue -> violet) so the
+      // dust and the knot read as one scene, not two colour schemes.
+      vec3 palette(float t) {
+        t = fract(t);
+        vec3 col = mix(vec3(0.1, 0.95, 0.8), vec3(0.2, 0.45, 1.0), smoothstep(0.0, 0.5, t));
+        return mix(col, vec3(0.8, 0.3, 1.0), smoothstep(0.5, 1.0, t));
+      }
+      vec3 rotY(vec3 p, float a) {
+        float c = cos(a), s = sin(a);
+        return vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z);
+      }
+
+      void main() {
+        // Orbit on the GPU: rotating in the vertex shader costs zero CPU
+        // per-frame buffer uploads, unlike rewriting positions in JS.
+        float speed = 0.03 + aSeed * 0.10;
+        vec3 p = rotY(position, uTime * speed + aSeed * 6.28318);
+        p.y += sin(uTime * (0.4 + aSeed) + aSeed * 40.0) * 0.18; // gentle bob
+
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        float dist = length(mv.xyz); // true distance to camera
+
+        // Depth-based fade: far dust dissolves into the background and very
+        // near dust fades out instead of popping as huge blobs.
+        vAlpha = smoothstep(2.0, 4.5, dist) * (1.0 - smoothstep(10.0, 19.0, dist));
+        vAlpha *= 0.35 + 0.65 * fract(aSeed * 7.31); // per-particle brightness variety
+
+        // Perspective size attenuation: nearer particles are larger, and
+        // uPixelRatio keeps that size consistent on Retina displays.
+        gl_PointSize = clamp(aScale * uPixelRatio * (34.0 / dist), 1.0, 9.0 * uPixelRatio);
+        vColor = palette(aSeed * 0.9 + uTime * 0.02);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */`
+      varying vec3 vColor;
+      varying float vAlpha;
+      void main() {
+        // gl_PointCoord turns the square point sprite into a soft round disc.
+        float d = length(gl_PointCoord - 0.5);
+        float alpha = (1.0 - smoothstep(0.05, 0.5, d)) * vAlpha;
+        if (alpha < 0.01) discard; // skip invisible fragments early
+        gl_FragColor = vec4(vColor * 0.90, alpha * 0.75);
+      }
+    `,
+  });
+
+  const particles = new THREE.Points(particleGeometry, particleMaterial);
+  scene.add(particles);
+
+  // ---------- Post-processing: bloom ----------
+  // EffectComposer renders the scene to HDR targets; UnrealBloomPass then
+  // blurs only the brightest areas back over it, so emissive rims glow
+  // against the near-black background without washing out the whole frame.
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  const bloom = new UnrealBloomPass(
+    new THREE.Vector2(window.innerWidth, window.innerHeight),
+    0.70, // strength
+    0.45, // radius — how far the glow spreads
+    0.60  // threshold — only bright/HDR pixels bloom (low values wash the frame white)
+  );
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass()); // applies tone mapping + sRGB at the end
+
+  // ---------- Drag-orbit camera (NOT raw mouse position) ----------
+  // Deltas accumulate only while the pointer is held down, so the view is
+  // stable when the mouse merely moves across the page.
+  let targetYaw = 0.7, targetPitch = 0.32, targetRadius = 7.5;
+  let yaw = targetYaw, pitch = targetPitch, radius = targetRadius;
+  const PITCH_LIMIT = 1.35;            // clamp: avoid flipping over the poles
+  const MIN_RADIUS = 4.2, MAX_RADIUS = 14;
+
+  let dragging = false, lastX = 0, lastY = 0;
+  const el = renderer.domElement;
+
+  el.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    lastX = e.clientX; lastY = e.clientY;
+    el.setPointerCapture(e.pointerId); // keep tracking outside the canvas
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    targetYaw   -= dx * 0.005;  // horizontal sensitivity
+    targetPitch -= dy * 0.005;  // vertical sensitivity
+    targetPitch = THREE.MathUtils.clamp(targetPitch, -PITCH_LIMIT, PITCH_LIMIT);
+  });
+  const endDrag = (e) => {
+    dragging = false;
+    if (e.pointerId !== undefined && el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+  };
+  el.addEventListener('pointerup', endDrag);
+  el.addEventListener('pointercancel', endDrag);
+
+  // ---------- Scroll to zoom ----------
+  // passive:false is required so preventDefault() can stop page scrolling.
+  el.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    // Normalise line-vs-pixel wheels, then dolly multiplicatively so zoom
+    // feels uniform at any distance. Clamped to a usable range.
+    const delta = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+    targetRadius = THREE.MathUtils.clamp(targetRadius * Math.exp(delta * 0.001), MIN_RADIUS, MAX_RADIUS);
+  }, { passive: false });
+
+  // ---------- Responsive resize ----------
+  // Camera aspect, renderer, composer and the particle size uniform must
+  // all track the viewport together or the image stretches / point sizes drift.
+  window.addEventListener('resize', () => {
+    const w = window.innerWidth, h = window.innerHeight;
+    camera.aspect = w / h;
+    fitFov();
+    camera.updateProjectionMatrix();
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(w, h);
+    composer.setSize(w, h);
+    particleUniforms.uPixelRatio.value = Math.min(window.devicePixelRatio, 2);
+  });
+
+  // ---------- Cleanup ----------
+  // Dispose GPU buffers explicitly: GC frees JS objects, not GL resources.
+  // (Call this before rebuilding any geometry/material at runtime, too.)
+  window.addEventListener('pagehide', () => {
+    [heroGeometry, haloGeometry, particleGeometry].forEach((g) => g.dispose());
+    [heroMaterial, haloMaterial, particleMaterial].forEach((m) => m.dispose());
+    composer.renderTarget1?.dispose();
+    composer.renderTarget2?.dispose();
+    renderer.dispose();
+  }, { once: true });
+
+  // ---------- Animation loop ----------
+  // requestAnimationFrame syncs to the display refresh (typically ~60 fps)
+  // and pauses in background tabs — no busy-wait, no runaway frame rate.
+  const clock = new THREE.Clock();
+  let firstFrame = true;
+
+  // Frame-rate independent damping: 1 - exp(-λ·dt) gives identical easing
+  // at 30/60/120 Hz, unlike a fixed lerp factor per frame.
+  const damp = (current, target, lambda, dt) =>
+    current + (target - current) * (1 - Math.exp(-lambda * dt));
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 0.05); // clamp tab-switch spikes
+    const t = clock.elapsedTime;
+
+    heroUniforms.uTime.value = t;
+    particleUniforms.uTime.value = t;
+
+    // Slow self-rotation keeps the scene alive even with no input.
+    hero.rotation.x += dt * 0.18;
+    hero.rotation.y += dt * 0.28;
+    halo.rotation.y -= dt * 0.05;
+
+    // Ease actual orbit state toward drag/scroll targets — motion never snaps.
+    yaw = damp(yaw, targetYaw, 7, dt);
+    pitch = damp(pitch, targetPitch, 7, dt);
+    radius = damp(radius, targetRadius, 6, dt);
+
+    // Spherical orbit around the hero at the origin.
+    camera.position.set(
+      radius * Math.sin(yaw) * Math.cos(pitch),
+      radius * Math.sin(pitch),
+      radius * Math.cos(yaw) * Math.cos(pitch)
+    );
+    camera.lookAt(0, 0, 0);
+
+    composer.render();
+
+    if (firstFrame) {
+      firstFrame = false;
+      window.__sceneReady = true;
+      const loader = document.getElementById('loader');
+      loader.classList.add('hidden'); // CSS transition fades it out
+      setTimeout(() => loader.remove(), 1000); // then drop it from the DOM
+    }
+  }
+  animate();
+}
+</script>
+</body>
+</html>
