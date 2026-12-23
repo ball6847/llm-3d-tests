@@ -143,6 +143,10 @@ var BENCH_MANIFEST = {
       "bytes": 17773
     },
     {
+      "slug": "step5-max",
+      "bytes": 32085
+    },
+    {
       "slug": "subq-savant-1.5-max",
       "bytes": 49948
     },
