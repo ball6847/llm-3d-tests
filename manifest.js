@@ -23,6 +23,10 @@ var BENCH_MANIFEST = {
       "bytes": 20823
     },
     {
+      "slug": "gemini-helium-xhigh",
+      "bytes": 34300
+    },
+    {
       "slug": "glm-5.3-flash",
       "bytes": 12360
     },
