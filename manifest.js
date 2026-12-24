@@ -67,6 +67,10 @@ var BENCH_MANIFEST = {
       "bytes": 18657
     },
     {
+      "slug": "mistral-5-flash-vibe-low",
+      "bytes": 22416
+    },
+    {
       "slug": "mistral-5-flash-xhigh",
       "bytes": 28030
     },
