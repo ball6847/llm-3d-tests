@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aurora Knot — Interactive Three.js Shader Study</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #03040c;
+      --ink: #e8f4ff;
+      --muted: rgba(200, 222, 255, 0.55);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;               /* Page never scrolls: wheel is reserved for camera zoom */
+      overscroll-behavior: none;
+      background: var(--bg);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color: var(--ink);
+    }
+    #scene-canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      touch-action: none;             /* Pointer Events handle touch drags without browser panning */
+      cursor: grab;
+      outline: none;
+    }
+    #scene-canvas.is-dragging { cursor: grabbing; }
+
+    /* Non-interactive HUD so it never swallows pointer drags */
+    .hud {
+      position: fixed;
+      pointer-events: none;
+      user-select: none;
+      z-index: 5;
+    }
+    .hud-title {
+      top: 26px;
+      left: 30px;
+    }
+    .hud-title h1 {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.34em;
+      text-transform: uppercase;
+      background: linear-gradient(90deg, #6ef7e8, #9d7bff, #ff6ec7);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      opacity: 0.92;
+    }
+    .hud-title p {
+      margin: 7px 0 0;
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      color: var(--muted);
+    }
+    .hud-hint {
+      left: 50%;
+      bottom: 24px;
+      transform: translateX(-50%);
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      color: rgba(214, 232, 255, 0.68);
+      background: rgba(10, 14, 30, 0.42);
+      border: 1px solid rgba(130, 180, 255, 0.14);
+      backdrop-filter: blur(8px);
+      white-space: nowrap;
+    }
+    .hud-hint span { color: rgba(110, 247, 232, 0.85); }
+
+    /* Loading overlay: covers initialization, fades out after first rendered frame */
+    #loading-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      background: radial-gradient(circle at 50% 45%, #0b1028 0%, #03040c 70%);
+      opacity: 1;
+      transition: opacity 0.85s ease, visibility 0.85s ease;
+    }
+    #loading-overlay.is-hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+    .spinner {
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      background: conic-gradient(from 0deg, transparent 10%, #47f5dc, #8b5cff, transparent 95%);
+      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+      mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+      animation: spin 1.1s linear infinite;
+    }
+    #loading-overlay.is-error .spinner { display: none; }
+    #loading-overlay.is-error { pointer-events: auto; }
+    #loading-text {
+      font-size: 14px;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: rgba(226, 240, 255, 0.9);
+      text-align: center;
+      max-width: min(88vw, 520px);
+      line-height: 1.7;
+    }
+    #loading-sub {
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      color: var(--muted);
+      text-align: center;
+      max-width: min(88vw, 520px);
+      line-height: 1.6;
+      padding: 0 20px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    @media (max-width: 600px) {
+      .hud-title { top: 18px; left: 20px; }
+      .hud-hint { bottom: 16px; font-size: 10px; padding: 7px 13px; }
+    }
+  </style>
+
+  <!-- CDN import map: resolves bare "three" and "three/addons/" specifiers without any build step -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="loading-overlay" role="status" aria-live="polite">
+    <div class="spinner"></div>
+    <div id="loading-text">Loading…</div>
+    <div id="loading-sub">Compiling aurora shaders &amp; seeding orbital particles</div>
+  </div>
+
+  <div class="hud hud-title">
+    <h1>Aurora Knot</h1>
+    <p>Procedural GLSL &middot; 24,000 Orbiting Points</p>
+  </div>
+  <div class="hud hud-hint"><span>Drag</span> to orbit &nbsp;&middot;&nbsp; <span>Scroll</span> to zoom</div>
+
+  <!-- Watchdog: if module/CDN loading stalls completely, surface a graceful message instead of an infinite spinner -->
+  <script>
+    window.__auroraWatchdog = setTimeout(function () {
+      if (!window.__AURORA__) {
+        var t = document.getElementById('loading-text');
+        var s = document.getElementById('loading-sub');
+        if (t) t.textContent = 'Still loading Three.js from CDN…';
+        if (s) s.textContent = 'Check your internet connection. If WebGL is unavailable, try a modern hardware-accelerated browser.';
+      }
+    }, 20000);
+  </script>
+
+  <script type="module">
+    const overlay = document.getElementById('loading-overlay');
+    const loadingText = document.getElementById('loading-text');
+    const loadingSub = document.getElementById('loading-sub');
+
+    function showFallback(title, detail) {
+      clearTimeout(window.__auroraWatchdog);
+      // Re-attach overlay if it was already removed after a normal first-frame fade-out (e.g. late context loss)
+      if (!overlay.isConnected) document.body.appendChild(overlay);
+      overlay.classList.remove('is-hidden');
+      overlay.classList.add('is-error');
+      loadingText.textContent = title;
+      loadingSub.textContent = detail;
+    }
+
+    function fadeOutLoading() {
+      clearTimeout(window.__auroraWatchdog);
+      overlay.classList.add('is-hidden');
+      const removeNode = () => overlay.remove();
+      overlay.addEventListener('transitionend', removeNode, { once: true });
+      // Fallback removal in case transitions are disabled (e.g. prefers-reduced-motion / background tab)
+      setTimeout(() => { if (overlay.parentNode) overlay.remove(); }, 1200);
+    }
+
+    async function init() {
+      try {
+        // Dynamic imports inside try/catch let us handle CDN failures gracefully in the overlay
+        const THREE = await import('three');
+        const { EffectComposer } = await import('three/addons/postprocessing/EffectComposer.js');
+        const { RenderPass } = await import('three/addons/postprocessing/RenderPass.js');
+        const { UnrealBloomPass } = await import('three/addons/postprocessing/UnrealBloomPass.js');
+        const { OutputPass } = await import('three/addons/postprocessing/OutputPass.js');
+
+        buildScene(THREE, { EffectComposer, RenderPass, UnrealBloomPass, OutputPass });
+      } catch (err) {
+        console.error('Scene initialization failed:', err);
+        showFallback('Unable to start 3D scene', 'Three.js could not be loaded from the CDN, or WebGL is disabled in this browser. Check your connection and hardware acceleration, then reload.');
+      }
+    }
+
+    function buildScene(THREE, post) {
+      const canvas = document.createElement('canvas');
+      canvas.id = 'scene-canvas';
+      document.body.prepend(canvas);
+
+      let renderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+      } catch (err) {
+        showFallback('WebGL is unavailable', 'Your browser or device does not support WebGL 2. Enable hardware acceleration or try another modern browser.');
+        return;
+      }
+
+      // Cap DPR at 2: Retina 3x/4x screens otherwise shade 9–16x more pixels for negligible visual gain
+      const getDpr = () => Math.min(window.devicePixelRatio || 1, 2);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping; // Filmic shoulder keeps HDR aurora highlights colorful, not white-clipped
+      renderer.toneMappingExposure = 1.0;
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x03040c);
+
+      const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 600);
+
+      // -------------------------------------------------------------------------
+      // 1. HERO OBJECT: Procedural torus knot + custom iridescent/aurora GLSL shader
+      // -------------------------------------------------------------------------
+      const heroGeometry = new THREE.TorusKnotGeometry(1.38, 0.43, 360, 72, 2, 3);
+
+      const heroMaterial = new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: { value: 0 },
+          uEnergy: { value: 0 } // Rises briefly during interaction for extra aurora intensity
+        },
+        vertexShader: /* glsl */`
+          uniform float uTime;
+          uniform float uEnergy;
+          varying vec3 vWorldPos;
+          varying vec3 vObjectPos;
+          varying vec3 vNormal;
+          varying vec2 vUv;
+
+          void main() {
+            vUv = uv;
+            vObjectPos = position;
+            // Gentle radial breathing keeps the silhouette organic while moving vertices on GPU (zero CPU cost)
+            float wave = sin(position.x * 3.0 + uTime * 1.3)
+                       * sin(position.y * 3.0 - uTime * 1.1)
+                       * sin(position.z * 3.0 + uTime * 0.9);
+            float breathe = 0.5 + 0.5 * sin(uTime * 1.6);
+            float displacement = wave * (0.026 + uEnergy * 0.03) + breathe * 0.016;
+            vec3 displaced = position + normal * displacement;
+
+            vec4 worldPosition = modelMatrix * vec4(displaced, 1.0);
+            vWorldPos = worldPosition.xyz;
+            vNormal = normalize(mat3(modelMatrix) * normal);
+            gl_Position = projectionMatrix * viewMatrix * worldPosition;
+          }
+        `,
+        fragmentShader: /* glsl */`
+          uniform float uTime;
+          uniform float uEnergy;
+          varying vec3 vWorldPos;
+          varying vec3 vObjectPos;
+          varying vec3 vNormal;
+          varying vec2 vUv;
+
+          // Cheap hash + 3D value noise: procedural, so no external noise textures are needed
+          float hash31(vec3 p) {
+            p = fract(p * 0.1031);
+            p += dot(p, p.zyx + 31.32);
+            return fract((p.x + p.y) * p.z);
+          }
+          float noise3(vec3 p) {
+            vec3 i = floor(p);
+            vec3 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(
+              mix(mix(hash31(i + vec3(0,0,0)), hash31(i + vec3(1,0,0)), f.x),
+                  mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
+              mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
+                  mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y),
+              f.z
+            );
+          }
+          float fbm(vec3 p) {
+            float v = 0.0;
+            float a = 0.5;
+            for (int i = 0; i < 3; i++) {
+              v += a * noise3(p);
+              p = p * 2.03 + vec3(1.7, 9.2, 3.1);
+              a *= 0.5;
+            }
+            return v;
+          }
+
+          // Curated cyclic aurora gradient (sapphire -> cyan -> emerald -> violet -> magenta)
+          // Explicit art-directed stops avoid the muddy grey bands of generic rainbow palettes
+          vec3 auroraPalette(float t) {
+            t = fract(t);
+            vec3 c0 = vec3(0.04, 0.10, 0.95); // deep sapphire
+            vec3 c1 = vec3(0.00, 0.85, 1.00); // electric cyan
+            vec3 c2 = vec3(0.05, 0.95, 0.38); // vivid emerald
+            vec3 c3 = vec3(0.48, 0.08, 1.00); // ultraviolet
+            vec3 c4 = vec3(1.00, 0.06, 0.62); // hot magenta
+            vec3 c5 = vec3(0.22, 0.16, 1.00); // royal violet-blue
+            float s = t * 6.0;
+            float f = 0.5 - 0.5 * cos(3.14159265 * fract(s));
+            if (s < 1.0) return mix(c0, c1, f);
+            if (s < 2.0) return mix(c1, c2, f);
+            if (s < 3.0) return mix(c2, c3, f);
+            if (s < 4.0) return mix(c3, c4, f);
+            if (s < 5.0) return mix(c4, c5, f);
+            return mix(c5, c0, f);
+          }
+
+          void main() {
+            vec3 N = normalize(vNormal);
+            vec3 V = normalize(cameraPosition - vWorldPos);
+
+            // Flow field sampled along the torus knot's own UV coordinates so aurora streams
+            // spiral along the knot's tubular curve (organic silk rivers, never closed camo blobs)
+            vec3 q = vObjectPos * vec3(1.6, 2.2, 1.6);
+            float flow = fbm(q + vec3(0.0, -uTime * 0.24, uTime * 0.14));
+
+            // Thin-film iridescence: hue shifts with viewing angle (soap-bubble / opal physics approximation)
+            float ndv = clamp(dot(N, V), 0.0, 1.0);
+            float fresnel = pow(1.0 - ndv, 3.2);
+            float phase = (1.0 - ndv) * 0.55 + flow * 0.45 + vUv.x * 2.0 + uTime * 0.07;
+            vec3 irid = auroraPalette(phase);
+
+            // Micro-bump perturbation for pearlescent metallic sheen
+            vec3 bump = vec3(
+              noise3(vObjectPos * 11.0 + uTime * 0.25) - 0.5,
+              noise3(vObjectPos * 11.0 + vec3(5.2, 1.3, 7.1) - uTime * 0.2) - 0.5,
+              noise3(vObjectPos * 11.0 + vec3(2.8, 8.4, 3.6)) - 0.5
+            );
+            vec3 Nb = normalize(N + bump * 0.14);
+
+            // Three-point studio lighting (analytic directions -> zero light objects, full shader control)
+            vec3 L1 = normalize(vec3(0.55, 0.85, 0.65));
+            vec3 L2 = normalize(vec3(-0.8, -0.25, -0.5));
+            vec3 L3 = normalize(vec3(0.1, -0.8, 0.9));
+            float diff1 = max(dot(Nb, L1), 0.0);
+            float diff2 = max(dot(Nb, L2), 0.0);
+            vec3 H1 = normalize(L1 + V);
+            vec3 H2 = normalize(L2 + V);
+            float spec1 = pow(max(dot(Nb, H1), 0.0), 150.0); // Tight glints stay below bloom threshold
+            float spec2 = pow(max(dot(Nb, H2), 0.0), 64.0);
+            float sheen = pow(max(dot(Nb, normalize(L3 + V)), 0.0), 18.0);
+
+            // Dark obsidian-opal body keeps most pixels well below 1.0 so bloom isolates emissive streams
+            vec3 body = mix(vec3(0.004, 0.006, 0.018), irid * 0.17, 0.4 + 0.6 * fresnel);
+            body *= (0.25 + 0.9 * diff1);
+            body += irid * diff2 * 0.12;
+            body += irid * sheen * 0.14;
+            body += mix(irid, vec3(1.0), 0.35) * spec1 * 0.8 + irid * spec2 * 0.32;
+
+            // Fake studio environment reflection (procedural reflect-vector palette, zero HDR assets)
+            vec3 reflDir = reflect(-V, Nb);
+            vec3 envTint = auroraPalette(reflDir.y * 0.3 + reflDir.x * 0.2 + uTime * 0.04);
+            body += envTint * pow(1.0 - ndv, 2.5) * 0.2;
+
+            // Narrow braided aurora streams winding around the knot tube. Hot cores reach ~4–7 linear HDR
+            // on thin ribbons (~15% coverage) so bloom halos glow in saturated color over dark glass.
+            float pulse = 0.5 + 0.5 * sin(uTime * 1.55);
+            float helix = vUv.y * 6.28318 * 3.0 + vUv.x * 6.28318 * 2.0 + flow * 2.6 - uTime * 0.85;
+            float braidA = pow(0.5 + 0.5 * sin(helix), 55.0);
+            float braidB = pow(0.5 + 0.5 * sin(helix * 1.5 + 2.1 + flow * 1.5), 90.0);
+            float grain = 0.85 + 0.15 * noise3(vObjectPos * 65.0); // Isotropic micro-grain (no wavy moire stripes)
+            vec3 streamHue = auroraPalette(vUv.x * 4.0 - uTime * 0.12 + flow * 0.4 + (1.0 - ndv) * 0.35);
+            vec3 auroraEmission = streamHue * (
+              braidA * (1.4 + 2.2 * pulse) +
+              braidB * (1.7 + 2.6 * pulse)
+            ) * grain * (1.0 + uEnergy * 1.2);
+
+            // Saturated grazing rim wraps the silhouette in aurora light (exponent 4.5 keeps face centers clean)
+            float rimFactor = pow(1.0 - ndv, 4.5);
+            vec3 rim = auroraPalette(phase + 0.35 + uTime * 0.03) * rimFactor * (0.7 + 0.9 * pulse);
+
+            // Pre-tonemap saturation boost counteracts ACES desaturating bright emissive hues toward pastel
+            vec3 hdr = body + auroraEmission + rim;
+            float luma = dot(hdr, vec3(0.2126, 0.7152, 0.0722));
+            hdr = max(mix(vec3(luma), hdr, 1.32), vec3(0.0));
+            gl_FragColor = vec4(hdr, 1.0);
+          }
+        `
+      });
+
+      const hero = new THREE.Mesh(heroGeometry, heroMaterial);
+      scene.add(hero);
+
+      // -------------------------------------------------------------------------
+      // 2. PARTICLE FIELD: 24,000 orbiting points in a single gl.POINTS draw call
+      //    THREE.Points renders gl.POINTS primitives (not individual meshes), and
+      //    orbits are evaluated in the vertex shader -> zero per-frame buffer uploads.
+      // -------------------------------------------------------------------------
+      const PARTICLE_COUNT = 24000;
+      const pGeometry = new THREE.BufferGeometry();
+      const pPositions = new Float32Array(PARTICLE_COUNT * 3); // Seed positions (GPU computes live orbit)
+      const pOrbitA = new Float32Array(PARTICLE_COUNT * 4);     // radius, angularSpeed, phase, inclination
+      const pOrbitB = new Float32Array(PARTICLE_COUNT * 4);     // node, verticalAmp, baseSize, twinkleSeed
+      const pColors = new Float32Array(PARTICLE_COUNT * 3);     // Linear RGB (pre-scaled by glow)
+
+      const paletteHex = [0x5ef2ff, 0x35f2c8, 0x7f7bff, 0xb05cff, 0xff5ec4, 0x4d8bff];
+      const paletteColors = paletteHex.map((h) => new THREE.Color(h));
+      const warmSpark = new THREE.Color(0xffc982);
+      const tmpColor = new THREE.Color();
+      const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) * 1.2;
+
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        const isRing = i < PARTICLE_COUNT * 0.62; // Dense tilted inner dust disc + isotropic outer orbital shell
+        const radius = isRing
+          ? 2.8 + Math.pow(Math.random(), 1.5) * 5.8
+          : 4.5 + Math.pow(Math.random(), 0.85) * 12.5;
+
+        // Kepler-inspired speed (inner orbits faster) with slight per-particle variation
+        const speed = 0.3 * Math.pow(5.5 / radius, 1.5) * (0.85 + Math.random() * 0.3);
+        const phase = Math.random() * Math.PI * 2;
+        const inclination = isRing ? 0.5 + gauss() * 0.12 : Math.acos(2 * Math.random() - 1) - Math.PI / 2;
+        const node = isRing ? gauss() * 0.2 : Math.random() * Math.PI * 2;
+        const verticalAmp = isRing ? 0.03 + Math.random() * 0.11 : 0.15 + Math.random() * 0.55;
+        const isSpark = Math.random() < 0.075;
+        const baseSize = isSpark ? 3.4 + Math.random() * 2.2 : 1.4 + Math.random() * 1.4;
+
+        pOrbitA.set([radius, speed, phase, inclination], i * 4);
+        pOrbitB.set([node, verticalAmp, baseSize, Math.random()], i * 4);
+
+        // Seed position matching t=0 shader orbit so initial bounds are accurate
+        let px = Math.cos(phase) * radius;
+        let py = Math.sin(phase * 2.0 + pOrbitB[i * 4 + 3] * Math.PI * 2) * verticalAmp;
+        let pz = Math.sin(phase) * radius;
+        const ci = Math.cos(inclination), si = Math.sin(inclination);
+        const py2 = py * ci - pz * si, pz2 = py * si + pz * ci;
+        py = py2; pz = pz2;
+        const cn = Math.cos(node), sn = Math.sin(node);
+        pPositions[i * 3] = px * cn + pz * sn;
+        pPositions[i * 3 + 1] = py;
+        pPositions[i * 3 + 2] = -px * sn + pz * cn;
+
+        if (Math.random() < 0.1) tmpColor.copy(warmSpark);
+        else tmpColor.copy(paletteColors[Math.floor(Math.random() * paletteColors.length)]);
+        // Per-particle luminance stays below bloom threshold: tiny isolated point impulses get square kernel
+        // footprints inside UnrealBloomPass's truncated separable blur. Particles glow via their own wide
+        // Gaussian skirts instead; bloom is reserved for the hero's large emissive streams & rim.
+        const glow = isSpark ? 0.72 + Math.random() * 0.2 : 0.32 + Math.random() * 0.36;
+        pColors[i * 3] = tmpColor.r * glow;
+        pColors[i * 3 + 1] = tmpColor.g * glow;
+        pColors[i * 3 + 2] = tmpColor.b * glow;
+      }
+
+      pGeometry.setAttribute('position', new THREE.BufferAttribute(pPositions, 3));
+      pGeometry.setAttribute('aOrbitA', new THREE.BufferAttribute(pOrbitA, 4));
+      pGeometry.setAttribute('aOrbitB', new THREE.BufferAttribute(pOrbitB, 4));
+      pGeometry.setAttribute('aColor', new THREE.BufferAttribute(pColors, 3));
+
+      const particleMaterial = new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: { value: 0 },
+          uPixelRatio: { value: getDpr() },
+          uDepthScale: { value: 1 }, // Normalizes depth on portrait-compensated cameras so fades stay consistent
+          uOpacityScale: { value: 1.05 }
+        },
+        vertexShader: /* glsl */`
+          uniform float uTime;
+          uniform float uPixelRatio;
+          uniform float uDepthScale;
+          attribute vec4 aOrbitA; // radius, speed, phase, inclination
+          attribute vec4 aOrbitB; // node, verticalAmp, size, twinkleSeed
+          attribute vec3 aColor;
+          varying vec3 vColor;
+          varying float vOpacity;
+
+          void main() {
+            float radius = aOrbitA.x;
+            float speed = aOrbitA.y;
+            float angle = aOrbitA.z + uTime * speed; // Live orbit around hero origin
+            float node = aOrbitB.x + uTime * 0.018 * sign(speed);
+            float incl = aOrbitA.w;
+
+            vec3 p = vec3(cos(angle) * radius,
+                          sin(angle * 2.0 + aOrbitB.w * 6.2831) * aOrbitB.y,
+                          sin(angle) * radius);
+            float ci = cos(incl), si = sin(incl);
+            p = vec3(p.x, p.y * ci - p.z * si, p.y * si + p.z * ci);
+            float cn = cos(node), sn = sin(node);
+            p = vec3(p.x * cn + p.z * sn, p.y, -p.x * sn + p.z * cn);
+
+            vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
+            float depth = -mvPosition.z; // Camera-space depth (distance along view axis)
+            float refDepth = depth / uDepthScale; // Depth in reference framing units
+
+            // Depth-modulated point size: perspective attenuation makes near particles larger and far ones smaller.
+            // Multiplying by uDepthScale compensates for the extra camera pullback on portrait screens.
+            float sizeByDepth = clamp(11.5 / max(refDepth, 0.5), 0.22, 4.5);
+            gl_PointSize = clamp(aOrbitB.z * sizeByDepth * uPixelRatio, 0.8 * uPixelRatio, 64.0 * uPixelRatio);
+            gl_Position = projectionMatrix * mvPosition;
+
+            // Depth-based opacity fade: near fade avoids close-up glare blobs, far fade dissolves into deep space,
+            // and inverse-depth falloff makes approaching particles visibly brighter than receding ones.
+            float nearFade = smoothstep(1.6, 5.2, refDepth);
+            float farFade = 1.0 - smoothstep(17.0, 42.0, refDepth);
+            float depthAtten = clamp(10.0 / max(refDepth, 1.0), 0.18, 1.5);
+            float twinkle = 0.74 + 0.26 * sin(uTime * (1.4 + aOrbitB.w * 2.0) + aOrbitB.w * 40.0);
+
+            vColor = aColor;
+            vOpacity = nearFade * farFade * depthAtten * twinkle;
+          }
+        `,
+        fragmentShader: /* glsl */`
+          uniform float uOpacityScale;
+          varying vec3 vColor;
+          varying float vOpacity;
+
+          void main() {
+            float r = length(gl_PointCoord - vec2(0.5)) * 2.0; // gl_PointCoord = position inside the POINTS sprite
+            if (r > 1.0) discard;
+            // Two-layer Gaussian sprite: bright round core + wide soft glow skirt (procedural bloom per point).
+            // Premultiplied additive blending (dst += src.rgb) avoids alpha double-multiply darkening.
+            float core = exp(-r * r * 9.0) - 0.00012;
+            float skirt = (exp(-r * r * 2.4) - 0.0907) * 0.55; // exp(-2.4) ~= 0.0907 so skirt hits zero at edge
+            vec3 rgb = vColor * max(core + skirt, 0.0) * vOpacity * uOpacityScale;
+            gl_FragColor = vec4(rgb, 1.0);
+          }
+        `,
+        transparent: true,
+        depthWrite: false,   // Never let glowing dust write opaque depth over other dust
+        depthTest: true,     // Still occluded by the solid hero knot in front of them
+        blending: THREE.CustomBlending,
+        blendEquation: THREE.AddEquation,
+        blendSrc: THREE.OneFactor,    // Premultiplied additive: dst += src.rgb
+        blendDst: THREE.OneFactor
+      });
+
+      const particleField = new THREE.Points(pGeometry, particleMaterial);
+      particleField.frustumCulled = false; // Positions are computed on GPU; static bounding sphere is only a seed
+      scene.add(particleField);
+
+      // Subtle procedural deep-space backdrop (inverted sphere, ~0.01 luminance so it never blooms)
+      // Prevents the background from looking like a flat solid color while staying genuinely dark.
+      const backdropMat = new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        vertexShader: /* glsl */`
+          varying vec3 vDir;
+          void main() {
+            vDir = normalize(position);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */`
+          varying vec3 vDir;
+          void main() {
+            float glow = pow(max(0.0, dot(normalize(vDir), normalize(vec3(0.0, 0.15, 1.0)))), 3.0);
+            vec3 base = vec3(0.0012, 0.0016, 0.0045);
+            vec3 nebula = vec3(0.005, 0.011, 0.026) * glow;
+            gl_FragColor = vec4(base + nebula, 1.0);
+          }
+        `
+      });
+      const backdrop = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 24), backdropMat); // Radius 300 + far 600 keeps sky unclipped at max zoom
+      backdrop.renderOrder = -1;
+      scene.add(backdrop);
+
+      // -------------------------------------------------------------------------
+      // 3. POST-PROCESSING BLOOM: EffectComposer -> RenderPass -> UnrealBloomPass -> OutputPass
+      //    HalfFloatType target preserves HDR values (>1.0) before tone mapping;
+      //    samples: 4 enables MSAA so the knot silhouette stays smooth inside the composer.
+      //    OutputPass applies ACES tone mapping + sRGB conversion at the end of the HDR chain.
+      // -------------------------------------------------------------------------
+      const hdrTarget = new THREE.WebGLRenderTarget(1, 1, {
+        type: THREE.HalfFloatType,
+        samples: 4
+      });
+      const composer = new post.EffectComposer(renderer, hdrTarget);
+      composer.setPixelRatio(getDpr());
+      composer.setSize(window.innerWidth, window.innerHeight);
+
+      const renderPass = new post.RenderPass(scene, camera);
+      composer.addPass(renderPass);
+
+      // Threshold 1.2 in linear HDR ensures only emissive streams and rim bloom — dark opal body stays crisp
+      const bloomPass = new post.UnrealBloomPass(
+        new THREE.Vector2(window.innerWidth, window.innerHeight),
+        0.78,  // strength (additive halo intensity)
+        0.5,   // radius (spread of the glow)
+        1.2    // threshold (linear HDR luminance cutoff: hero streams exceed 1.2, single particles stay below)
+      );
+      composer.addPass(bloomPass);
+
+      const outputPass = new post.OutputPass();
+      composer.addPass(outputPass);
+
+      // -------------------------------------------------------------------------
+      // Responsive handling: keep renderer, composer, and camera aspect in lockstep
+      // -------------------------------------------------------------------------
+      let framingScale = 1; // Portrait compensation so narrow screens don't crop the knot's left/right sides
+
+      function onResize() {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const dpr = getDpr();
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix(); // Required after changing aspect to prevent stretching
+        // Fixed vertical FOV shrinks horizontal FOV on portrait phones; pull camera back proportionally
+        // instead of changing FOV (keeps perspective natural and prevents any squash/stretch).
+        framingScale = Math.max(1, 1.05 / camera.aspect);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(w, h);
+        composer.setPixelRatio(dpr); // Composer needs BOTH pixelRatio and CSS size to resize its internal FBOs
+        composer.setSize(w, h);
+        particleMaterial.uniforms.uPixelRatio.value = dpr; // Keep point sizes proportional after DPR change
+        particleMaterial.uniforms.uDepthScale.value = framingScale;
+      }
+      window.addEventListener('resize', onResize);
+
+      // -------------------------------------------------------------------------
+      // 4. INTERACTION: Drag-to-orbit (never raw mouse position), wheel-to-zoom.
+      //    Input only accumulates targets (yaw, pitch, radius); each frame eases current
+      //    values toward targets with frame-rate independent exponential damping.
+      // -------------------------------------------------------------------------
+      const HORIZONTAL_SENSITIVITY = 0.0055; // Radians per pixel of horizontal drag
+      const VERTICAL_SENSITIVITY = 0.0055;   // Radians per pixel of vertical drag
+      const MIN_PITCH = -Math.PI * 0.46;     // Keep away from poles to prevent gimbal flip
+      const MAX_PITCH = Math.PI * 0.46;
+      const MIN_RADIUS = 4.6;                // Near plane never clips inside the knot
+      const MAX_RADIUS = 24.0;               // Hero never vanishes into the far field
+      const DAMPING_LAMBDA = 7.0;            // Exponential decay rate (higher = faster settle)
+      const ZOOM_SPEED = 0.0012;             // Exponential dolly factor per wheel delta unit
+
+      let isDragging = false;
+      let activePointerId = null;
+      let lastPointerX = 0;
+      let lastPointerY = 0;
+      let dragEnergy = 0;                    // Feeds uEnergy so interacting flares the aurora glow
+
+      // Initial three-quarter framing
+      let targetYaw = 0.35;
+      let targetPitch = 0.22;
+      let targetRadius = 9.2;
+      let currentYaw = targetYaw;
+      let currentPitch = targetPitch;
+      let currentRadius = targetRadius;
+
+      function applyCameraOrbit() {
+        const cp = Math.cos(currentPitch);
+        const r = currentRadius * framingScale; // Aspect-compensated dolly radius
+        camera.position.set(
+          r * cp * Math.sin(currentYaw),
+          r * Math.sin(currentPitch),
+          r * cp * Math.cos(currentYaw)
+        );
+        camera.lookAt(0, 0, 0);
+      }
+      onResize(); // Apply initial viewport + portrait framing before the first frame renders
+
+      function onPointerDown(e) {
+        if (e.button !== undefined && e.button !== 0) return; // Primary mouse button / touch contact only
+        isDragging = true;
+        activePointerId = e.pointerId;
+        lastPointerX = e.clientX;
+        lastPointerY = e.clientY;
+        canvas.classList.add('is-dragging');
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {} // Keep tracking outside window bounds
+      }
+
+      function onPointerMove(e) {
+        // Crucial: raw hover position NEVER steers the camera — only deltas while dragging do
+        if (!isDragging || e.pointerId !== activePointerId) return;
+        const dx = e.clientX - lastPointerX;
+        const dy = e.clientY - lastPointerY;
+        lastPointerX = e.clientX;
+        lastPointerY = e.clientY;
+
+        // Accumulate horizontal AND vertical drag deltas into target yaw and target pitch
+        targetYaw -= dx * HORIZONTAL_SENSITIVITY;
+        targetPitch += dy * VERTICAL_SENSITIVITY;
+        targetPitch = THREE.MathUtils.clamp(targetPitch, MIN_PITCH, MAX_PITCH);
+
+        dragEnergy = Math.min(1.0, dragEnergy + (Math.abs(dx) + Math.abs(dy)) * 0.004);
+      }
+
+      function endDrag(e) {
+        if (!isDragging) return;
+        if (e && e.pointerId !== undefined && e.pointerId !== activePointerId) return;
+        isDragging = false;
+        activePointerId = null;
+        canvas.classList.remove('is-dragging');
+        if (e && e.pointerId !== undefined) {
+          try {
+            if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+          } catch (_) {}
+        }
+      }
+
+      function onWindowBlur() { endDrag(); } // Never leave camera stuck in drag mode after alt-tab
+
+      function onWheel(e) {
+        e.preventDefault(); // Must be paired with { passive: false } so browser cannot ignore it
+        // Normalize wheel deltaMode (0=pixel, 1=line, 2=page) into pixel-equivalent units
+        const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1;
+        const delta = e.deltaY * unit;
+        // Multiplicative dolly + hard clamp to [MIN_RADIUS, MAX_RADIUS]
+        targetRadius = THREE.MathUtils.clamp(targetRadius * Math.exp(delta * ZOOM_SPEED), MIN_RADIUS, MAX_RADIUS);
+        dragEnergy = Math.min(1.0, dragEnergy + Math.min(Math.abs(delta) * 0.0015, 0.25));
+      }
+
+      canvas.addEventListener('pointerdown', onPointerDown);
+      window.addEventListener('pointermove', onPointerMove); // Window level: uninterrupted drags off-canvas
+      window.addEventListener('pointerup', endDrag);
+      window.addEventListener('pointercancel', endDrag);
+      canvas.addEventListener('lostpointercapture', endDrag);
+      canvas.addEventListener('wheel', onWheel, { passive: false }); // passive:false allows preventDefault()
+      window.addEventListener('blur', onWindowBlur);
+
+      function getCamDebug() {
+        return {
+          yaw: currentYaw, pitch: currentPitch, radius: currentRadius,
+          targetYaw, targetPitch, targetRadius,
+          isDragging, minRadius: MIN_RADIUS, maxRadius: MAX_RADIUS,
+          minPitch: MIN_PITCH, maxPitch: MAX_PITCH,
+          framingScale,
+          energy: heroMaterial.uniforms.uEnergy.value
+        };
+      }
+
+      // Graceful handling of GPU context loss: halt rendering loop and surface a clear reload prompt
+      let contextLost = false;
+      function onContextLost(e) {
+        e.preventDefault(); // Keep browser default handling from competing with our fallback overlay
+        contextLost = true;
+        showFallback('WebGL context lost', 'The GPU reset the graphics context. Reload the page to restart the scene.');
+      }
+      canvas.addEventListener('webglcontextlost', onContextLost);
+
+      // -------------------------------------------------------------------------
+      // Performance guardrails: ~60fps cap via rAF timestamp, dt-based motion, clean disposal
+      // -------------------------------------------------------------------------
+      const FRAME_INTERVAL = 1000 / 60;
+      let rafId = 0;
+      let lastFrameStamp = 0;
+      let simTime = 0;
+      let renderedFrames = 0;
+      let disposed = false;
+
+      function frame(now) {
+        if (disposed || contextLost) return;
+        rafId = requestAnimationFrame(frame); // Always reschedule so the loop stays alive when skipping
+
+        // Throttle high-refresh displays (120/144Hz) down to ~60 rendered frames per second.
+        // Small epsilon (1.5ms) avoids 120Hz frame-divider quantization down to 40fps.
+        const elapsedMs = now - lastFrameStamp;
+        if (lastFrameStamp !== 0 && elapsedMs < FRAME_INTERVAL - 1.5) return;
+
+        // Use elapsed time for dt (not fixed 1/60) so motion speed is identical on 30Hz or 60Hz, clamped on tab return
+        const dt = lastFrameStamp === 0 ? 1 / 60 : Math.min(elapsedMs / 1000, 0.1);
+        lastFrameStamp = now;
+        simTime += dt;
+
+        heroMaterial.uniforms.uTime.value = simTime;
+        particleMaterial.uniforms.uTime.value = simTime;
+        // Slow turntable spin showcases iridescence even while idle (camera orbit itself stays drag-only)
+        hero.rotation.y = simTime * 0.14;
+        hero.rotation.x = Math.sin(simTime * 0.21) * 0.22;
+
+        // Frame-rate independent damping: factor (1 - e^(-lambda*dt)) converges at the exact same
+        // speed per real second on 60Hz, 120Hz, or 144Hz screens — smooth ease, zero snapping.
+        const ease = 1 - Math.exp(-DAMPING_LAMBDA * dt);
+        currentYaw += (targetYaw - currentYaw) * ease;
+        currentPitch += (targetPitch - currentPitch) * ease;
+        currentRadius += (targetRadius - currentRadius) * ease;
+        applyCameraOrbit();
+
+        dragEnergy *= Math.exp(-2.8 * dt); // Flare decays gently once interaction stops
+        heroMaterial.uniforms.uEnergy.value = dragEnergy;
+
+        composer.render(dt); // Render full HDR post-processing chain instead of direct canvas draw
+
+        renderedFrames++;
+        if (renderedFrames === 1) fadeOutLoading(); // Hide "Loading…" only once pixels are actually on screen
+      }
+      rafId = requestAnimationFrame(frame);
+
+      // Explicit disposal releases GPU buffers, shader programs, render targets, and listeners
+      function dispose() {
+        if (disposed) return;
+        disposed = true;
+        cancelAnimationFrame(rafId);
+        window.removeEventListener('resize', onResize);
+        window.removeEventListener('pagehide', dispose);
+        canvas.removeEventListener('webglcontextlost', onContextLost);
+        // Remove all interaction listeners so no closures or DOM references leak after teardown
+        canvas.removeEventListener('pointerdown', onPointerDown);
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', endDrag);
+        window.removeEventListener('pointercancel', endDrag);
+        canvas.removeEventListener('lostpointercapture', endDrag);
+        canvas.removeEventListener('wheel', onWheel);
+        window.removeEventListener('blur', onWindowBlur);
+        bloomPass.dispose();
+        composer.dispose(); // Disposes ping-pong render targets and internal copy materials
+        hdrTarget.dispose();
+        scene.traverse((obj) => {
+          if (obj.geometry) obj.geometry.dispose();
+          if (obj.material) {
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            mats.forEach((m) => m.dispose());
+          }
+        });
+        heroGeometry.dispose();
+        heroMaterial.dispose();
+        renderer.dispose();
+        canvas.remove();
+      }
+      window.addEventListener('pagehide', dispose, { once: true });
+
+      // Read-only inspection handle (also handy for automated verification & debugging)
+      window.__AURORA__ = {
+        THREE, scene, camera, renderer, hero, heroMaterial, particleMaterial, bloomPass, composer, dispose,
+        getState: () => ({
+          renderedFrames,
+          simTime,
+          pixelRatio: renderer.getPixelRatio(),
+          canvasWidth: renderer.domElement.width,
+          canvasHeight: renderer.domElement.height,
+          aspect: camera.aspect,
+          cameraPos: camera.position.toArray(),
+          drawCalls: renderer.info.render.calls,
+          bloom: { strength: bloomPass.strength, radius: bloomPass.radius, threshold: bloomPass.threshold },
+          camState: getCamDebug(),
+          pointsCount: scene.children.filter((c) => c.isPoints).reduce((n, p) => n + p.geometry.attributes.position.count, 0),
+          isPointsUsed: scene.children.some((c) => c.isPoints && c.material.type === 'ShaderMaterial')
+        })
+      };
+    }
+
+    init();
+  </script>
+</body>
+</html>

@@ -43,6 +43,10 @@ var BENCH_MANIFEST = {
       "bytes": 21456
     },
     {
+      "slug": "kimi-k3.2-flash-max",
+      "bytes": 39712
+    },
+    {
       "slug": "meituan-longcat-2.5",
       "bytes": 14120
     },
