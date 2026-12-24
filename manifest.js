@@ -183,6 +183,10 @@ var BENCH_MANIFEST = {
       "bytes": 13628
     },
     {
+      "slug": "tencent-hy4.1-flash-high",
+      "bytes": 20114
+    },
+    {
       "slug": "tiel-coder-q3",
       "bytes": 18739
     },
