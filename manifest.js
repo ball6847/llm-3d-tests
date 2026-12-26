@@ -91,6 +91,10 @@ var BENCH_MANIFEST = {
       "bytes": 17830
     },
     {
+      "slug": "mistral-5-nano-preview-gsq-rco-iq2_xxs-max",
+      "bytes": 16681
+    },
+    {
       "slug": "mistral-large-4-0",
       "bytes": 14557
     },
