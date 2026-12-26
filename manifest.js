@@ -103,6 +103,10 @@ var BENCH_MANIFEST = {
       "bytes": 13667
     },
     {
+      "slug": "mistral-5-nano-preview-vibe-desktop-max",
+      "bytes": 12417
+    },
+    {
       "slug": "mistral-large-4-0",
       "bytes": 14557
     },
