@@ -95,6 +95,10 @@ var BENCH_MANIFEST = {
       "bytes": 16681
     },
     {
+      "slug": "mistral-5-nano-preview-openbot-acp-vibe-max",
+      "bytes": 14703
+    },
+    {
       "slug": "mistral-large-4-0",
       "bytes": 14557
     },
