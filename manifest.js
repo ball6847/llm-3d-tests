@@ -51,6 +51,10 @@ var BENCH_MANIFEST = {
       "bytes": 14120
     },
     {
+      "slug": "meituan-longcat-2.6-flash-preview",
+      "bytes": 27589
+    },
+    {
       "slug": "mimo-v2.6-flash",
       "bytes": 15173
     },
