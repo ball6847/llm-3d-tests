@@ -19,6 +19,10 @@ var BENCH_MANIFEST = {
       "bytes": 37431
     },
     {
+      "slug": "deepseek-v4.1-flash-1214-routerplus-low",
+      "bytes": 38697
+    },
+    {
       "slug": "deepseek-v4.1-flash-1214-routerplus-off",
       "bytes": 19327
     },
