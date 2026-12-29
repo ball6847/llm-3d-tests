@@ -19,6 +19,10 @@ var BENCH_MANIFEST = {
       "bytes": 37431
     },
     {
+      "slug": "deepseek-v4.1-flash-1214-routerplus-off",
+      "bytes": 19327
+    },
+    {
       "slug": "gemini-4-hydrogen",
       "bytes": 20823
     },
