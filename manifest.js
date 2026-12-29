@@ -171,6 +171,10 @@ var BENCH_MANIFEST = {
       "bytes": 14326
     },
     {
+      "slug": "muse-glimmer-1.5-vora-xhigh",
+      "bytes": 12641
+    },
+    {
       "slug": "muse-spark-1.3-max",
       "bytes": 15836
     },
