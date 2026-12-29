@@ -219,6 +219,10 @@ var BENCH_MANIFEST = {
       "bytes": 31379
     },
     {
+      "slug": "qwen-3.8-max-qoder-xhigh",
+      "bytes": 18751
+    },
+    {
       "slug": "qwen4-35b-a3b-vora-high",
       "bytes": 17773
     },
