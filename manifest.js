@@ -35,6 +35,10 @@ var BENCH_MANIFEST = {
       "bytes": 27974
     },
     {
+      "slug": "deepseek-v4.1-flash-stepfun-max",
+      "bytes": 54674
+    },
+    {
       "slug": "gemini-4-hydrogen",
       "bytes": 20823
     },
