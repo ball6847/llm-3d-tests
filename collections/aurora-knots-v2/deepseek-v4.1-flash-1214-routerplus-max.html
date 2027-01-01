@@ -1,0 +1,1161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#030308">
+<title>Aurora Knot — Lumen</title>
+<style>
+  :root {
+    --ink: #030308;
+    --paper: #f2f1ff;
+    --muted: rgba(226, 228, 255, 0.68);
+    --faint: rgba(226, 228, 255, 0.60);
+    --hairline: rgba(226, 228, 255, 0.2);
+    --pad-x: clamp(20px, 3.6vw, 56px);
+    --pad-y: clamp(20px, 4.4vh, 44px);
+    --display: "Didot", "Bodoni 72", "Bodoni MT", "Baskerville", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --sans: "Avenir Next", "Avenir", "Helvetica Neue", "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    background: var(--ink);
+    color: var(--paper);
+  }
+
+  body {
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overscroll-behavior: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  #scene {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    display: block;
+    touch-action: none;
+    cursor: grab;
+    outline: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body.is-dragging #scene { cursor: grabbing; }
+  #scene:focus-visible {
+    outline: 2px solid rgba(140, 240, 255, 0.72);
+    outline-offset: -10px;
+  }
+
+  /* Lens vignette keeps the eye on the hero and lets edge copy sit without panels. */
+  .veil {
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background:
+      radial-gradient(118% 88% at 50% 46%, transparent 50%, rgba(2, 2, 8, 0.62) 100%),
+      linear-gradient(180deg, rgba(2, 2, 8, 0.38) 0%, transparent 20%, transparent 68%, rgba(2, 2, 8, 0.66) 100%);
+  }
+
+  .topbar {
+    position: fixed;
+    z-index: 3;
+    top: max(var(--pad-y), env(safe-area-inset-top));
+    left: max(var(--pad-x), env(safe-area-inset-left));
+    right: max(var(--pad-x), env(safe-area-inset-right));
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(-8px);
+    transition: opacity 1s ease 0.35s, transform 1.1s cubic-bezier(0.2, 0.7, 0.2, 1) 0.35s;
+  }
+  body.is-ready .topbar { opacity: 1; transform: none; }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--paper);
+    line-height: 1;
+  }
+  .brand__mark {
+    width: 31px;
+    height: 31px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1;
+    opacity: 0.92;
+    overflow: visible;
+  }
+  .brand__mark circle {
+    fill: #9bf4ff;
+    stroke: none;
+    filter: drop-shadow(0 0 5px rgba(102, 236, 255, 0.9));
+  }
+  .brand__name {
+    font-family: var(--display);
+    font-size: 24px;
+    letter-spacing: 0.015em;
+    padding-top: 2px;
+  }
+  .topbar__note {
+    margin: 0;
+    font-size: 12px;
+    letter-spacing: 0.055em;
+    color: var(--faint);
+    font-weight: 500;
+  }
+
+  .hud {
+    position: fixed;
+    z-index: 3;
+    left: max(var(--pad-x), env(safe-area-inset-left));
+    right: max(var(--pad-x), env(safe-area-inset-right));
+    bottom: max(var(--pad-y), env(safe-area-inset-bottom));
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 28px;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(14px);
+    transition: opacity 1.15s ease 0.45s, transform 1.25s cubic-bezier(0.2, 0.7, 0.2, 1) 0.45s;
+  }
+  body.is-ready .hud { opacity: 1; transform: none; }
+
+  .hud__title { min-width: 0; }
+  .hud__title h1 {
+    margin: 0 0 12px -0.045em;
+    font-family: var(--display);
+    font-weight: 400;
+    font-size: clamp(3.2rem, 6.6vw, 8.5rem);
+    line-height: 0.86;
+    letter-spacing: -0.038em;
+    color: #f6f5ff;
+    text-shadow: 0 2px 34px rgba(2, 2, 10, 0.6);
+    font-feature-settings: "liga" 1, "kern" 1;
+  }
+  .hud__lede {
+    margin: 0;
+    max-width: 336px;
+    font-size: clamp(12.5px, 1.02vw, 14.5px);
+    line-height: 1.55;
+    letter-spacing: 0.008em;
+    color: var(--muted);
+    font-weight: 500;
+  }
+
+  .hud__side {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 20px;
+    flex: 0 0 auto;
+  }
+  .hints {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    font-size: 13px;
+    line-height: 1;
+    letter-spacing: 0.015em;
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .hints li {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    white-space: nowrap;
+  }
+  .key {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 24px;
+    padding: 0 10px;
+    border: 1px solid var(--hairline);
+    border-radius: 999px;
+    background: rgba(8, 8, 22, 0.36);
+    color: var(--paper);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+  }
+
+  .status {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 0;
+    font-family: var(--display);
+    font-style: italic;
+    font-size: 17px;
+    letter-spacing: 0.01em;
+    color: rgba(242, 241, 255, 0.82);
+  }
+  .status__dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #83f1ff;
+    box-shadow: 0 0 11px rgba(95, 234, 255, 0.95);
+    transition: background 0.3s ease, box-shadow 0.3s ease, transform 0.3s ease;
+  }
+  body.is-dragging .status__dot {
+    background: #ffc46b;
+    box-shadow: 0 0 12px rgba(255, 177, 77, 0.92);
+    transform: scale(1.25);
+  }
+
+  /* Loading / failure overlay. The module script removes it after frame one. */
+  #loader {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    display: grid;
+    place-items: center;
+    padding: 28px;
+    background:
+      radial-gradient(60% 50% at 50% 50%, rgba(25, 22, 64, 0.5), transparent 75%),
+      #030308;
+    text-align: center;
+    transition: opacity 0.8s ease, visibility 0s linear 0.8s;
+  }
+  #loader.is-hidden {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .loader__inner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 20px;
+    max-width: 420px;
+  }
+  .loader__ring {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1px solid rgba(226, 228, 255, 0.2);
+    border-top-color: #9af4ff;
+    animation: loader-spin 1.15s linear infinite;
+  }
+  #loader.is-error .loader__ring {
+    animation: none;
+    border-color: rgba(255, 133, 161, 0.6);
+    border-top-color: #ff85a1;
+  }
+  @keyframes loader-spin { to { transform: rotate(360deg); } }
+
+  .loader__title {
+    margin: 0;
+    font-family: var(--display);
+    font-size: 21px;
+    letter-spacing: 0.01em;
+    color: var(--paper);
+  }
+  .loader__detail {
+    margin: -8px 0 0;
+    max-width: 300px;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--muted);
+  }
+
+  .noscript {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: grid;
+    place-items: center;
+    padding: 28px;
+    background: #030308;
+    color: var(--paper);
+    font-size: 15px;
+    text-align: center;
+  }
+
+  @media (max-width: 760px) {
+    .topbar__note { font-size: 11px; letter-spacing: 0.035em; }
+    .hud {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 20px;
+    }
+    .hud__title h1 {
+      font-size: clamp(2.95rem, 14.6vw, 5.1rem);
+      margin-bottom: 11px;
+    }
+    .hud__lede {
+      max-width: 300px;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .hud__side {
+      width: 100%;
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .hints {
+      flex-direction: row;
+      flex-wrap: wrap;
+      gap: 8px 16px;
+      font-size: 12px;
+    }
+    .hints li { justify-content: flex-start; gap: 7px; }
+    .key { height: 22px; padding: 0 8px; font-size: 10px; }
+    .status { font-size: 15px; gap: 7px; }
+  }
+
+  @media (max-width: 380px) {
+    .topbar__note { display: none; }
+    .brand__mark { width: 27px; height: 27px; }
+    .brand__name { font-size: 21px; }
+    .hints { gap: 7px 11px; font-size: 11.5px; }
+  }
+
+  @media (max-height: 640px) and (min-width: 761px) {
+    .hud__lede { display: none; }
+    .hud__title h1 { font-size: clamp(2.7rem, 6vh, 4.2rem); margin-bottom: 0; }
+  }
+
+  @media (max-height: 560px) and (orientation: landscape) {
+    .hud {
+      flex-direction: row;
+      align-items: flex-end;
+    }
+    .hud__title h1 { font-size: clamp(2.3rem, 8.2vh, 3.4rem); margin-bottom: 0; }
+    .hud__lede { display: none; }
+    .hud__side { width: auto; flex-direction: column; align-items: flex-end; }
+    .hud__side { gap: 8px; }
+    .hints { flex-direction: row; gap: 8px 16px; }
+    .hints li { justify-content: flex-end; }
+    .status { font-size: 14px; }
+    .topbar { top: 16px; }
+    .hud { bottom: 16px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .topbar, .hud, #loader, .status__dot { transition-duration: 0.01s; transition-delay: 0s; }
+    .loader__ring { animation-duration: 2.4s; }
+  }
+</style>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+  <canvas id="scene" tabindex="0" aria-label="Aurora Knot: an iridescent procedural torus knot surrounded by orbiting particles. Drag to turn it, scroll to zoom."></canvas>
+  <div class="veil" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="brand" aria-label="Lumen">
+      <svg class="brand__mark" viewBox="0 0 36 36" aria-hidden="true">
+        <ellipse cx="18" cy="18" rx="15.5" ry="6.2" transform="rotate(-28 18 18)"></ellipse>
+        <ellipse cx="18" cy="18" rx="15.5" ry="6.2" transform="rotate(34 18 18)"></ellipse>
+        <circle cx="18" cy="18" r="2.55"></circle>
+      </svg>
+      <span class="brand__name">Lumen</span>
+    </div>
+    <p class="topbar__note">Procedural study, 2026</p>
+  </header>
+
+  <footer class="hud">
+    <div class="hud__title">
+      <h1>Aurora Knot</h1>
+      <p class="hud__lede">A torus knot of liquid light, caught somewhere between mathematics and weather.</p>
+    </div>
+    <div class="hud__side">
+      <ul class="hints" aria-label="Controls">
+        <li><span class="key">Drag</span> to turn</li>
+        <li><span class="key">Scroll</span> to zoom</li>
+      </ul>
+      <p class="status"><span class="status__dot" aria-hidden="true"></span><span id="statusText">Drifting</span></p>
+    </div>
+  </footer>
+
+  <div id="loader" role="status" aria-live="polite">
+    <div class="loader__inner">
+      <div class="loader__ring" aria-hidden="true"></div>
+      <p class="loader__title" id="loaderTitle">Loading…</p>
+      <p class="loader__detail" id="loaderDetail" hidden></p>
+    </div>
+  </div>
+
+  <noscript><div class="noscript">This scene needs JavaScript and WebGL to run.</div></noscript>
+
+  <script>
+    // Catches CDN/module failures that happen before the scene's own error handling is alive.
+    (function () {
+      var loader = document.getElementById('loader');
+      var title = document.getElementById('loaderTitle');
+      var detail = document.getElementById('loaderDetail');
+      var boot = { done: false };
+
+      function fail(message, hint) {
+        if (boot.done) return;
+        window.clearTimeout(boot.timer);
+        loader.classList.add('is-error');
+        title.textContent = message || 'The scene could not start.';
+        detail.textContent = hint || 'Reload the page to try again.';
+        detail.hidden = false;
+      }
+
+      boot.fail = fail;
+      boot.finish = function () {
+        boot.done = true;
+        window.clearTimeout(boot.timer);
+      };
+      boot.timer = window.setTimeout(function () {
+        fail('The scene is taking too long to start.', 'Check your connection, then reload the page.');
+      }, 15000);
+
+      window.__auroraBoot = boot;
+      window.addEventListener('error', function () {
+        if (!boot.done) {
+          fail('The scene could not start.', 'Three.js could not be loaded. Check your connection, then reload the page.');
+        }
+      }, true);
+      window.addEventListener('unhandledrejection', function () {
+        if (!boot.done) fail('The scene could not start.', 'Reload the page to try again.');
+      });
+    })();
+  </script>
+
+  <script type="module">
+    const boot = window.__auroraBoot;
+
+    async function start() {
+      const [THREE, { EffectComposer }, { RenderPass }, { UnrealBloomPass }, { OutputPass }] = await Promise.all([
+        import('three'),
+        import('three/addons/postprocessing/EffectComposer.js'),
+        import('three/addons/postprocessing/RenderPass.js'),
+        import('three/addons/postprocessing/UnrealBloomPass.js'),
+        import('three/addons/postprocessing/OutputPass.js')
+      ]);
+
+      const TAU = Math.PI * 2;
+      const canvas = document.getElementById('scene');
+      const loader = document.getElementById('loader');
+      const statusText = document.getElementById('statusText');
+
+      // ---------- Renderer ----------
+      const renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: false,
+        alpha: false,
+        depth: true,
+        stencil: false,
+        powerPreference: 'high-performance'
+      });
+      renderer.setClearColor(0x030308, 1);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.06;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 250);
+
+      const camPosUniform = { value: new THREE.Vector3() };
+      const camDirUniform = { value: new THREE.Vector3(0, 0, 1) };
+      const timeUniform = { value: 0 };
+
+      // ---------- Shared GLSL helpers ----------
+      const GLSL_SAFE_NORM = /* glsl */`
+        vec3 safeNorm(vec3 v, vec3 fallback) {
+          float l = length(v);
+          return l > 1e-5 ? v / l : fallback;
+        }
+      `;
+
+      // ---------- Sky: dark world-locked atmosphere with a camera-facing halo ----------
+      const skyMaterial = new THREE.ShaderMaterial({
+        depthTest: false,
+        depthWrite: false,
+        side: THREE.BackSide,
+        uniforms: {
+          uTime: timeUniform,
+          uCamDir: camDirUniform
+        },
+        vertexShader: /* glsl */`
+          varying vec3 vSkyDir;
+          void main() {
+            vSkyDir = position;
+            gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */`
+          uniform float uTime;
+          uniform vec3 uCamDir;
+          varying vec3 vSkyDir;
+          ${GLSL_SAFE_NORM}
+          float hash21(vec2 p) {
+            p = fract(p * vec2(123.34, 456.21));
+            p += dot(p, p + 45.32);
+            return fract(p.x * p.y);
+          }
+          void main() {
+            vec3 d = safeNorm(vSkyDir, vec3(0.0, 0.0, -1.0));
+            vec3 viewDir = safeNorm(uCamDir, vec3(0.0, 0.0, 1.0));
+            float horizon = exp(-abs(d.y) * 2.8);
+            vec3 col = mix(vec3(0.0024, 0.0028, 0.0082), vec3(0.0052, 0.0062, 0.0190), smoothstep(-0.35, 0.80, d.y));
+
+            // The glow sits opposite the camera, so the hero always has a backlight to carve against.
+            float toward = clamp(dot(d, -viewDir), 0.0, 1.0);
+            vec3 crossUp = cross(vec3(0.0, 1.0, 0.0), viewDir);
+            float crossLen = length(crossUp);
+            vec3 right = crossLen > 1e-4 ? crossUp / crossLen : vec3(1.0, 0.0, 0.0);
+            vec3 upv = cross(viewDir, right);
+            vec2 q = vec2(dot(d, right), dot(d, upv));
+            float swirl = 0.5 + 0.5 * sin(q.x * 4.2 + q.y * 3.4 + uTime * 0.045 + 0.8);
+
+            float haloWide = pow(toward, 4.0);
+            float haloMid = pow(toward, 13.0);
+            float haloTight = pow(toward, 34.0);
+            col += mix(vec3(0.024, 0.005, 0.115), vec3(0.003, 0.060, 0.090), swirl) * haloWide * 0.72;
+            col += mix(vec3(0.085, 0.005, 0.055), vec3(0.006, 0.052, 0.095), swirl) * haloMid * 0.32;
+            col += mix(vec3(0.020, 0.120, 0.160), vec3(0.140, 0.020, 0.105), 1.0 - swirl) * haloTight * 0.24;
+            col += vec3(0.016, 0.010, 0.050) * horizon * 0.18;
+
+            float az = (abs(d.x) + abs(d.z) > 1e-4) ? atan(d.z, d.x) : 0.0;
+            float wave = 0.5 + 0.5 * sin(az * 2.0 + sin(d.y * 5.0 + uTime * 0.035) * 1.1 + uTime * 0.025);
+            float veil = smoothstep(0.05, 0.55, d.y) * (1.0 - smoothstep(0.55, 0.95, d.y));
+            col += mix(vec3(0.005, 0.024, 0.034), vec3(0.024, 0.006, 0.034), wave) * veil * 0.34;
+
+            // Dithering hides 8-bit banding in the large dark gradients.
+            col += (hash21(gl_FragCoord.xy) - 0.5) * 0.002;
+            gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
+          }
+        `
+      });
+      const sky = new THREE.Mesh(new THREE.SphereGeometry(75, 48, 32), skyMaterial);
+      sky.renderOrder = -100;
+      sky.frustumCulled = false;
+      scene.add(sky);
+
+      // ---------- Hero: displaced torus knot with a living iridescent skin ----------
+      const heroGeometry = new THREE.TorusKnotGeometry(1.08, 0.36, 480, 80, 2, 3);
+      const heroMaterial = new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: timeUniform,
+          uCamPos: camPosUniform
+        },
+        vertexShader: /* glsl */`
+          uniform float uTime;
+          varying vec3 vWorldPos;
+          varying vec3 vWorldNormal;
+          varying vec2 vUv;
+          varying float vRidge;
+
+          void main() {
+            vUv = uv;
+            float t = uTime;
+            // Travelling swells change the silhouette itself, so the knot reads as alive even in outline.
+            float ridge = sin(uv.x * 12.5663706 - t * 1.55 + sin(uv.y * 6.2831853 + t * 0.80) * 1.25);
+            float fine = sin(uv.x * 37.6991118 + uv.y * 12.5663706 - t * 0.95);
+            float breath = sin(t * 1.05 - uv.x * 6.2831853);
+            vec3 displaced = position + normal * (0.055 * ridge + 0.018 * fine + 0.040 * breath);
+            vRidge = ridge;
+
+            vec4 world = modelMatrix * vec4(displaced, 1.0);
+            vWorldPos = world.xyz;
+            vec3 wn = mat3(modelMatrix) * normal;
+            float wnLen = length(wn);
+            vWorldNormal = wnLen > 1e-5 ? wn / wnLen : vec3(0.0, 0.0, 1.0);
+            gl_Position = projectionMatrix * viewMatrix * world;
+          }
+        `,
+        fragmentShader: /* glsl */`
+          uniform float uTime;
+          uniform vec3 uCamPos;
+          varying vec3 vWorldPos;
+          varying vec3 vWorldNormal;
+          varying vec2 vUv;
+          varying float vRidge;
+
+          #define TAU 6.28318530718
+          ${GLSL_SAFE_NORM}
+
+          // Hand-tuned seven-stop aurora ramp (linear-light values). Every stop meets its neighbour at zero slope.
+          vec3 auroraRamp(float x) {
+            float t = fract(x);
+            vec3 c = mix(vec3(0.035, 0.015, 0.550), vec3(0.000, 0.100, 0.800), smoothstep(0.00, 0.17, t));
+            c = mix(c, vec3(0.000, 0.500, 0.860), smoothstep(0.17, 0.34, t));
+            c = mix(c, vec3(0.180, 0.860, 0.100), smoothstep(0.34, 0.50, t));
+            c = mix(c, vec3(1.000, 0.440, 0.020), smoothstep(0.50, 0.64, t));
+            c = mix(c, vec3(1.000, 0.020, 0.200), smoothstep(0.64, 0.79, t));
+            c = mix(c, vec3(0.340, 0.020, 0.880), smoothstep(0.79, 0.92, t));
+            c = mix(c, vec3(0.035, 0.015, 0.550), smoothstep(0.92, 1.00, t));
+            return c;
+          }
+
+          void main() {
+            float t = uTime;
+            vec3 N = safeNorm(vWorldNormal, vec3(0.0, 0.0, 1.0));
+            vec3 V = safeNorm(uCamPos - vWorldPos, vec3(0.0, 0.0, 1.0));
+            float ndv = clamp(dot(N, V), 0.0, 1.0);
+            float fresnel = pow(clamp(1.0 - ndv, 0.0, 1.0), 2.5);
+
+            float u = vUv.x;
+            float v = vUv.y;
+            float warp = sin(v * TAU * 2.0 + t * 0.50 + u * TAU) * 0.8;
+            float waveA = sin(u * TAU * 4.0 - t * 1.15 + warp * 1.5 + ndv * 2.0);
+            float waveB = sin(u * TAU * 7.0 - v * TAU * 3.0 + t * 0.60 - ndv * 2.6);
+            float waveC = sin(v * TAU * 5.0 + u * TAU * 14.0 - t * 0.85);
+            float pulse = 0.5 + 0.5 * sin(t * 1.32 - u * TAU * 2.0 + v * TAU + ndv * 1.4);
+            float a01 = clamp(0.5 + 0.5 * waveA, 0.0, 1.0);
+            float b01 = clamp(0.5 + 0.5 * waveB, 0.0, 1.0);
+            float c01 = clamp(0.5 + 0.5 * waveC, 0.0, 1.0);
+            float waveMix = a01 * 0.55 + b01 * 0.28 + c01 * 0.17;
+
+            // Thin-film phase: view angle, surface flow and time all push the same colour wheel.
+            float phase = u * 1.9 + v * 1.35 + fresnel * 1.7 + ndv * 0.4 + t * 0.10 + waveMix * 0.35;
+            vec3 aurora = auroraRamp(phase);
+            vec3 grazing = auroraRamp(phase + 0.28);
+
+            // Two fixed studio lights: a key for sculptural shading and a cool fill for satin highlights.
+            vec3 L1 = safeNorm(vec3(-0.45, 0.80, 0.55), vec3(0.0, 1.0, 0.0));
+            vec3 L2 = safeNorm(vec3(0.65, -0.25, -0.70), vec3(0.0, -1.0, 0.0));
+            float ndl = clamp(dot(N, L1), 0.0, 1.0);
+
+            float bodyAmount = clamp(0.12 + 0.26 * ndv * waveMix + 0.11 * ndv, 0.0, 1.0) * (0.58 + 0.42 * ndl);
+            vec3 body = mix(vec3(0.004, 0.005, 0.016), aurora, bodyAmount);
+            vec3 color = body;
+
+            float ribbon = smoothstep(0.58, 0.96, a01) * (0.55 + 0.45 * c01);
+            float hot = smoothstep(0.78, 0.99, a01) * smoothstep(0.15, 0.90, b01);
+            vec3 ribbonColor = auroraRamp(phase + 0.16 + 0.12 * c01);
+            color += ribbonColor * ribbon * (0.35 + 0.38 * pulse) * (0.72 + 0.28 * ndl);
+            color += mix(ribbonColor, vec3(1.0, 0.95, 0.88), 0.40) * hot * 0.40 * (0.65 + 0.35 * ndl);
+
+            // Edge light is strongest where the surface turns away from the camera.
+            color += grazing * fresnel * (0.56 + 0.64 * pulse);
+            float crest = smoothstep(0.20, 1.00, vRidge);
+            color += grazing * crest * fresnel * 0.27;
+            color += aurora * pow(ndv, 3.0) * (0.020 + 0.025 * pulse);
+
+            vec3 H1 = safeNorm(L1 + V, N);
+            vec3 H2 = safeNorm(L2 + V, N);
+            float spec1 = pow(clamp(dot(N, H1), 0.0, 1.0), 72.0);
+            float spec2 = pow(clamp(dot(N, H2), 0.0, 1.0), 36.0);
+            color += vec3(1.0, 0.94, 0.86) * spec1 * 1.45;
+            color += mix(ribbonColor, vec3(1.0), 0.4) * spec2 * 0.36;
+
+            color *= 0.84 + 0.24 * pulse;
+            gl_FragColor = vec4(max(color, vec3(0.0)), 1.0);
+          }
+        `
+      });
+      const hero = new THREE.Mesh(heroGeometry, heroMaterial);
+      hero.rotation.y = 0.6;
+      scene.add(hero);
+
+      // A camera-facing light seed inside the knot: glimpses of it through the loops give the form a heart.
+      const coreMaterial = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        uniforms: {
+          uTime: timeUniform,
+          uScale: { value: 2.75 }
+        },
+        vertexShader: /* glsl */`
+          uniform float uTime;
+          uniform float uScale;
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            float pulse = 1.0 + 0.07 * sin(uTime * 1.32);
+            vec4 center = viewMatrix * modelMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+            center.xy += position.xy * uScale * pulse;
+            gl_Position = projectionMatrix * center;
+          }
+        `,
+        fragmentShader: /* glsl */`
+          uniform float uTime;
+          varying vec2 vUv;
+          void main() {
+            vec2 p = vUv * 2.0 - 1.0;
+            float r = length(p);
+            float inside = clamp(1.0 - r, 0.0, 1.0);
+            float aura = pow(inside, 3.0);
+            float heart = pow(inside, 18.0);
+            float pulse = 0.5 + 0.5 * sin(uTime * 1.32);
+            vec3 tint = mix(vec3(0.12, 0.55, 1.00), vec3(0.85, 0.18, 0.72), 0.5 + 0.5 * sin(uTime * 0.33 + p.y * 1.2 + p.x * 0.6));
+            vec3 col = tint * aura * 0.11 + vec3(1.0, 0.92, 0.82) * heart * 0.85;
+            float alpha = clamp(aura * 0.42 + heart, 0.0, 1.0);
+            gl_FragColor = vec4(col * (0.80 + 0.30 * pulse), alpha);
+          }
+        `
+      });
+      const core = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), coreMaterial);
+      core.frustumCulled = false;
+      scene.add(core);
+
+      // ---------- Particle field: one BufferGeometry, one gl.POINTS draw call ----------
+      const PARTICLE_COUNT = 7000;
+      const PARTICLE_COLORS = ['#7cecff', '#6b7bff', '#b07cff', '#ff7fb2', '#b9ffc2', '#ffd38a', '#ffffff'];
+      const PARTICLE_WEIGHTS = [0.27, 0.20, 0.16, 0.14, 0.09, 0.08, 0.06];
+      const particleGeometry = new THREE.BufferGeometry();
+      {
+        const positions = new Float32Array(PARTICLE_COUNT * 3);
+        const basisU = new Float32Array(PARTICLE_COUNT * 3);
+        const basisV = new Float32Array(PARTICLE_COUNT * 3);
+        const orbit = new Float32Array(PARTICLE_COUNT * 4);
+        const colors = new Float32Array(PARTICLE_COUNT * 3);
+
+        const palette = PARTICLE_COLORS.map((hex) => new THREE.Color(hex));
+        const tmpN = new THREE.Vector3();
+        const tmpU = new THREE.Vector3();
+        const tmpV = new THREE.Vector3();
+        const tmpC = new THREE.Color();
+        const refAxis = new THREE.Vector3(1, 0, 0);
+        const beltNormal = new THREE.Vector3(0.32, 1.0, 0.22).normalize();
+
+        // Deterministic seed keeps the composition art-directable between reloads.
+        let seed = 0x9e3779b9;
+        const rand = () => {
+          seed |= 0;
+          seed = (seed + 0x6d2b79f5) | 0;
+          let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+          x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+          return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+        };
+
+        const pickColor = (index) => {
+          let total = 0;
+          for (let k = 0; k < PARTICLE_WEIGHTS.length; k++) total += PARTICLE_WEIGHTS[k];
+          let pick = rand() * total;
+          let chosen = 0;
+          for (let k = 0; k < PARTICLE_WEIGHTS.length; k++) {
+            pick -= PARTICLE_WEIGHTS[k];
+            if (pick <= 0) { chosen = k; break; }
+          }
+          tmpC.copy(palette[chosen]);
+          const blend = palette[Math.floor(rand() * palette.length)];
+          tmpC.lerp(blend, rand() * 0.38);
+          const gain = 0.32 + rand() * 0.5;
+          colors[index * 3] = tmpC.r * gain;
+          colors[index * 3 + 1] = tmpC.g * gain;
+          colors[index * 3 + 2] = tmpC.b * gain;
+        };
+
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+          const kind = rand();
+          let radius, speed, size;
+
+          if (kind < 0.30) {
+            // Coherent tilted dust belt: reads as a single orbiting ring and gives the halo structure.
+            tmpN.copy(beltNormal);
+            radius = 4.08 + (rand() + rand() - 1.0) * 0.38;
+            speed = 0.24 * Math.pow(4.08 / radius, 0.85) * (0.96 + rand() * 0.08);
+            size = 0.013 + 0.026 * Math.pow(rand(), 1.6);
+          } else if (kind < 0.42) {
+            // Loose dust lanes: softer, wider orbits that keep the belt from looking mechanical.
+            tmpN.set((rand() - 0.5) * 0.9, 1.0, (rand() - 0.5) * 0.9).normalize();
+            radius = 3.00 + 6.00 * Math.pow(rand(), 0.72);
+            speed = 0.15 * Math.pow(3.2 / radius, 0.85) * (0.88 + rand() * 0.25);
+            size = 0.007 + 0.018 * Math.pow(rand(), 2.1);
+          } else if (kind < 0.84) {
+            // Spherical halo: random great-circle orbits give depth in every direction.
+            const z = rand() * 2 - 1;
+            const a = rand() * TAU;
+            const s = Math.sqrt(Math.max(0, 1 - z * z));
+            tmpN.set(s * Math.cos(a), z, s * Math.sin(a));
+            radius = 3.05 + 6.35 * Math.pow(rand(), 0.74);
+            speed = 0.115 * Math.pow(3.2 / radius, 0.80) * (0.78 + rand() * 0.44);
+            size = 0.008 + 0.022 * Math.pow(rand(), 2.0);
+          } else {
+            // Close, fast sparks: near-camera passes produce bright bokeh and real parallax.
+            const z = rand() * 2 - 1;
+            const a = rand() * TAU;
+            const s = Math.sqrt(Math.max(0, 1 - z * z));
+            tmpN.set(s * Math.cos(a), z, s * Math.sin(a));
+            radius = 2.25 + 1.70 * rand();
+            speed = 0.26 + rand() * 0.32;
+            size = 0.011 + 0.022 * rand();
+          }
+
+          const ref = Math.abs(tmpN.x) < 0.9 ? refAxis : tmpU.set(0, 0, 1);
+          tmpU.crossVectors(tmpN, ref);
+          const uLen = tmpU.length();
+          if (uLen > 1e-5) tmpU.multiplyScalar(1 / uLen); else tmpU.set(1, 0, 0);
+          tmpV.crossVectors(tmpN, tmpU);
+          const vLen = tmpV.length();
+          if (vLen > 1e-5) tmpV.multiplyScalar(1 / vLen); else tmpV.set(0, 1, 0);
+
+          basisU[i * 3] = tmpU.x; basisU[i * 3 + 1] = tmpU.y; basisU[i * 3 + 2] = tmpU.z;
+          basisV[i * 3] = tmpV.x; basisV[i * 3 + 1] = tmpV.y; basisV[i * 3 + 2] = tmpV.z;
+
+          orbit[i * 4] = radius;
+          orbit[i * 4 + 1] = speed;
+          orbit[i * 4 + 2] = rand() * TAU;
+          orbit[i * 4 + 3] = size;
+          pickColor(i);
+        }
+
+        particleGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        particleGeometry.setAttribute('aBasisU', new THREE.BufferAttribute(basisU, 3));
+        particleGeometry.setAttribute('aBasisV', new THREE.BufferAttribute(basisV, 3));
+        particleGeometry.setAttribute('aOrbit', new THREE.BufferAttribute(orbit, 4));
+        particleGeometry.setAttribute('aColor', new THREE.BufferAttribute(colors, 3));
+      }
+
+      const particleMaterial = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        uniforms: {
+          uTime: timeUniform,
+          uCamPos: camPosUniform,
+          uPointScale: { value: 1000 },
+          uDpr: { value: 1 }
+        },
+        vertexShader: /* glsl */`
+          uniform float uTime;
+          uniform vec3 uCamPos;
+          uniform float uPointScale;
+          uniform float uDpr;
+          attribute vec3 aBasisU;
+          attribute vec3 aBasisV;
+          attribute vec4 aOrbit;
+          attribute vec3 aColor;
+          varying vec3 vColor;
+          varying float vFade;
+
+          void main() {
+            float angle = aOrbit.z + uTime * aOrbit.y;
+            vec3 worldPos = position + (aBasisU * cos(angle) + aBasisV * sin(angle)) * aOrbit.x;
+            vec4 mvPosition = viewMatrix * vec4(worldPos, 1.0);
+            gl_Position = projectionMatrix * mvPosition;
+
+            float camDist = max(length(uCamPos - worldPos), 0.05);
+            float camR = max(length(uCamPos), 1.0);
+            // Distance drives both opacity and size, so far dust recedes while near dust swells and brightens.
+            float depth = 1.0 - smoothstep(camR * 0.45, camR * 2.05, camDist);
+            vFade = depth * (0.30 + 0.70 * depth);
+            float twinkle = 0.82 + 0.18 * sin(uTime * (0.55 + 1.70 * fract(aOrbit.z * 3.17)) + aOrbit.z * 19.0);
+            vColor = aColor * twinkle;
+
+            float sizePx = aOrbit.w * uPointScale / camDist;
+            sizePx *= 0.72 + 0.38 * depth;
+            gl_PointSize = clamp(sizePx, 1.0 * uDpr, 8.0 * uDpr);
+          }
+        `,
+        fragmentShader: /* glsl */`
+          varying vec3 vColor;
+          varying float vFade;
+
+          void main() {
+            vec2 p = gl_PointCoord * 2.0 - 1.0;
+            float r = length(p);
+            float inside = max(1.0 - r, 0.0);
+            float disc = 1.0 - smoothstep(0.70, 1.0, r);
+            float core = pow(inside, 2.4) * disc;
+            float halo = pow(inside, 0.85) * disc;
+            float alpha = clamp(core * 0.95 + halo * 0.20, 0.0, 1.0) * vFade;
+            vec3 col = vColor * (0.60 + 1.15 * core) + vec3(0.85, 0.92, 1.0) * core * core * 0.45;
+            gl_FragColor = vec4(col * alpha, 1.0);
+          }
+        `
+      });
+
+      const particles = new THREE.Points(particleGeometry, particleMaterial);
+      particles.frustumCulled = false;
+      scene.add(particles);
+
+      // ---------- Post-processing ----------
+      const composer = new EffectComposer(renderer);
+      composer.addPass(new RenderPass(scene, camera));
+      const bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.76, 0.62, 0.50);
+      composer.addPass(bloomPass);
+      composer.addPass(new OutputPass());
+
+      // ---------- Camera framing and view state ----------
+      const FIT_BASE = 8.2;
+      const MIN_FACTOR = 0.64;
+      const MAX_FACTOR = 1.42;
+      const ZOOM_START = (1.0 - MIN_FACTOR) / (MAX_FACTOR - MIN_FACTOR);
+      const MIN_PITCH = 0.30;
+      const MAX_PITCH = Math.PI - 0.30;
+      const PITCH_START = 1.22;
+      const YAW_START = 0.56;
+      const ZOOM_EASE = 7.5;
+      const ORBIT_EASE = 14.0;
+      const WHEEL_STEP = 0.00115;
+
+      const GRAB_RADIUS = 1.42; // outer radius of the knot: how far the grabbed front surface sits from the pivot
+      let fitDistance = FIT_BASE;
+      let focalPx = 1000;
+      let yaw = YAW_START;
+      let targetYaw = YAW_START;
+      let pitch = PITCH_START;
+      let targetPitch = PITCH_START;
+      let zoom = ZOOM_START;
+      let targetZoom = ZOOM_START;
+
+      const IDLE_SPEED = TAU / 26; // one unhurried revolution every 26 seconds
+      const IDLE_DELAY = 1.5;      // seconds after release before the turntable resumes
+      let idleBlend = 1;
+      let idleDelay = IDLE_DELAY + 1;
+
+      let dragging = false;
+      let activePointerId = null;
+      let lastPointerX = 0;
+      let lastPointerY = 0;
+
+      function resize() {
+        const width = Math.max(1, window.innerWidth);
+        const height = Math.max(1, window.innerHeight);
+        const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+
+        renderer.setPixelRatio(pixelRatio);
+        renderer.setSize(width, height, false);
+        // Composer and bloom targets resize in place; three disposes their old GPU textures, and the scene is reused.
+        composer.setPixelRatio(pixelRatio);
+        composer.setSize(width, height);
+
+        camera.aspect = width / height;
+        camera.updateProjectionMatrix();
+
+        // Narrow screens pull the camera back until the knot's width fits, so no aspect ratio crops it.
+        fitDistance = FIT_BASE * Math.max(1, 0.96 / camera.aspect);
+
+        // Off-axis framing lifts the hero clear of the bottom-left title without tilting the orbit math.
+        const lift = camera.aspect >= 1.1 ? 0.07 : 0.035;
+        camera.setViewOffset(width, height, 0, Math.round(height * lift), width, height);
+
+        const halfFov = THREE.MathUtils.degToRad(camera.fov) * 0.5;
+        focalPx = height / (2 * Math.tan(halfFov));
+        const sizeBoost = Math.min(Math.max(fitDistance / FIT_BASE, 1), 1.9);
+        particleMaterial.uniforms.uPointScale.value = (height * pixelRatio / (2 * Math.tan(halfFov))) * sizeBoost;
+        particleMaterial.uniforms.uDpr.value = pixelRatio;
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      // Solves for the orbit angle that keeps the front surface under the cursor at any zoom level.
+      function grabSensitivity() {
+        const radius = fitDistance * (MIN_FACTOR + (MAX_FACTOR - MIN_FACTOR) * zoom);
+        const sensitivity = (radius - GRAB_RADIUS) / (focalPx * GRAB_RADIUS);
+        return Math.min(Math.max(sensitivity, 0.0012), 0.0066);
+      }
+
+      function setDraggingUI(active) {
+        document.body.classList.toggle('is-dragging', active);
+        statusText.textContent = active ? 'In your hand' : 'Drifting';
+      }
+
+      function beginDrag(event) {
+        if (dragging) return;
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        dragging = true;
+        activePointerId = event.pointerId;
+        lastPointerX = event.clientX;
+        lastPointerY = event.clientY;
+        idleBlend = 0;       // stop the turntable on the same frame the grab lands
+        idleDelay = 0;
+        setDraggingUI(true);
+        try { canvas.setPointerCapture(event.pointerId); } catch (error) { /* capture is optional */ }
+        event.preventDefault();
+      }
+
+      function moveDrag(event) {
+        if (!dragging || event.pointerId !== activePointerId) return;
+        const dx = event.clientX - lastPointerX;
+        const dy = event.clientY - lastPointerY;
+        lastPointerX = event.clientX;
+        lastPointerY = event.clientY;
+
+        // Grab semantics: subtract on both axes, so the surface under the cursor travels with it.
+        const sensitivity = grabSensitivity();
+        targetYaw -= dx * sensitivity;
+        targetPitch = Math.min(Math.max(targetPitch - dy * sensitivity, MIN_PITCH), MAX_PITCH);
+      }
+
+      function endDrag(event) {
+        if (!dragging || (event && event.pointerId !== activePointerId)) return;
+        dragging = false;
+        activePointerId = null;
+        idleDelay = 0;       // release always waits the full pause before turning again
+        setDraggingUI(false);
+      }
+
+      canvas.addEventListener('pointerdown', beginDrag);
+      canvas.addEventListener('pointermove', moveDrag);
+      canvas.addEventListener('pointerup', endDrag);
+      canvas.addEventListener('pointercancel', endDrag);
+      canvas.addEventListener('lostpointercapture', endDrag);
+      canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+      window.addEventListener('blur', () => endDrag());
+
+      window.addEventListener('wheel', (event) => {
+        event.preventDefault();
+        let delta = event.deltaY;
+        if (event.deltaMode === 1) delta *= 16;
+        else if (event.deltaMode === 2) delta *= window.innerHeight;
+        delta = Math.min(Math.max(delta, -240), 240);
+        targetZoom = Math.min(Math.max(targetZoom + delta * WHEEL_STEP, 0), 1);
+      }, { passive: false });
+
+      // Keyboard parity for the same grab conventions: arrows move the surface with the key direction.
+      window.addEventListener('keydown', (event) => {
+        let handled = true;
+        let orbitKey = false;
+        const keyStep = 48 * grabSensitivity();
+        if (event.key === 'ArrowRight') { targetYaw -= keyStep; orbitKey = true; }
+        else if (event.key === 'ArrowLeft') { targetYaw += keyStep; orbitKey = true; }
+        else if (event.key === 'ArrowDown') { targetPitch = Math.max(targetPitch - keyStep, MIN_PITCH); orbitKey = true; }
+        else if (event.key === 'ArrowUp') { targetPitch = Math.min(targetPitch + keyStep, MAX_PITCH); orbitKey = true; }
+        else if (event.key === '+' || event.key === '=') targetZoom = Math.min(targetZoom + 0.09, 1);
+        else if (event.key === '-' || event.key === '_') targetZoom = Math.max(targetZoom - 0.09, 0);
+        else handled = false;
+
+        if (handled) {
+          event.preventDefault();
+          if (orbitKey) {
+            idleBlend = 0;
+            idleDelay = 0;
+          }
+        }
+      });
+
+      // ---------- Animation loop ----------
+      const FRAME_INTERVAL = 1000 / 60;
+      const STEP_UNIT = 1 / 60;
+      let lastFrameAt = 0;
+      let lastRenderAt = 0;
+      let frameDebt = FRAME_INTERVAL;
+      let elapsedTime = 0;
+      let firstFrame = true;
+      let rafId = 0;
+      let alive = true;
+
+      function animate(now) {
+        if (!alive) return;
+        rafId = requestAnimationFrame(animate);
+
+        if (lastFrameAt === 0) lastFrameAt = now;
+        frameDebt += now - lastFrameAt;
+        lastFrameAt = now;
+        if (frameDebt < FRAME_INTERVAL - 0.75) return;
+
+        // Cap debt and dt so a backgrounded tab never comes back with a giant jump.
+        if (frameDebt > FRAME_INTERVAL * 2) frameDebt = FRAME_INTERVAL;
+        const dt = lastRenderAt === 0 ? STEP_UNIT : Math.min(Math.max((now - lastRenderAt) / 1000, 0.001), 0.05);
+        lastRenderAt = now;
+        frameDebt -= FRAME_INTERVAL;
+        if (frameDebt < 0) frameDebt = 0;
+        elapsedTime += dt;
+
+        // Exponential smoothing is frame-rate independent, unlike a fixed lerp factor.
+        const orbitAlpha = 1 - Math.exp(-ORBIT_EASE * dt);
+        yaw += (targetYaw - yaw) * orbitAlpha;
+        pitch += (targetPitch - pitch) * orbitAlpha;
+        zoom += (targetZoom - zoom) * (1 - Math.exp(-ZOOM_EASE * dt));
+
+        if (dragging) {
+          idleBlend = 0;
+        } else {
+          idleDelay += dt;
+          if (idleDelay > IDLE_DELAY) {
+            idleBlend += (1 - idleBlend) * (1 - Math.exp(-3.2 * dt));
+          } else {
+            idleBlend = 0;
+          }
+        }
+        hero.rotation.y = (hero.rotation.y + IDLE_SPEED * idleBlend * dt) % TAU;
+
+        const radius = fitDistance * (MIN_FACTOR + (MAX_FACTOR - MIN_FACTOR) * zoom);
+        const sinPitch = Math.sin(pitch);
+        camera.position.set(radius * sinPitch * Math.sin(yaw), radius * Math.cos(pitch), radius * sinPitch * Math.cos(yaw));
+        camera.lookAt(0, 0, 0);
+
+        timeUniform.value = elapsedTime;
+        camPosUniform.value.copy(camera.position);
+        camDirUniform.value.copy(camera.position).normalize();
+
+        composer.render(dt);
+
+        if (firstFrame) {
+          firstFrame = false;
+          boot.finish();
+          document.body.classList.add('is-ready');
+          loader.classList.add('is-hidden');
+          window.setTimeout(() => loader.setAttribute('aria-hidden', 'true'), 900);
+        }
+      }
+
+      function disposeScene() {
+        alive = false;
+        cancelAnimationFrame(rafId);
+        window.removeEventListener('resize', resize);
+
+        const geometries = new Set();
+        const materials = new Set();
+        scene.traverse((object) => {
+          if (object.geometry && !geometries.has(object.geometry)) {
+            geometries.add(object.geometry);
+            object.geometry.dispose();
+          }
+          if (object.material && !materials.has(object.material)) {
+            materials.add(object.material);
+            object.material.dispose();
+          }
+        });
+        for (const pass of composer.passes) {
+          if (pass && typeof pass.dispose === 'function') pass.dispose();
+        }
+        composer.dispose();
+        renderer.dispose();
+      }
+
+      // Release GPU resources on real navigations; bfcache restores keep the live scene.
+      window.addEventListener('pagehide', (event) => {
+        if (!event.persisted) disposeScene();
+      });
+
+      rafId = requestAnimationFrame(animate);
+    }
+
+    start().catch((error) => {
+      console.error(error);
+      const message = String(error && error.message ? error.message : error);
+      const isWebGL = /webgl|context/i.test(message);
+      boot.fail(
+        isWebGL ? 'WebGL is not available in this browser.' : 'The scene could not start.',
+        isWebGL
+          ? 'This scene needs WebGL 2. Try a current browser with hardware acceleration enabled.'
+          : 'Three.js could not be loaded from the CDN. Check your connection, then reload the page.'
+      );
+    });
+  </script>
+</body>
+</html>

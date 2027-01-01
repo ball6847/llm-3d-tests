@@ -287,6 +287,10 @@ var BENCH_MANIFEST = {
   ],
   "aurora-knots-v2": [
     {
+      "slug": "deepseek-v4.1-flash-1214-routerplus-max",
+      "bytes": 43246
+    },
+    {
       "slug": "meituan-longcat-2.5-high",
       "bytes": 27737
     },
