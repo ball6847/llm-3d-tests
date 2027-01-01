@@ -285,6 +285,12 @@ var BENCH_MANIFEST = {
       "bytes": 32730
     }
   ],
+  "aurora-knots-v2": [
+    {
+      "slug": "meituan-longcat-2.6-flash-preview-high",
+      "bytes": 33849
+    }
+  ],
   "llamacpp-expert-cache-viz": [
     {
       "slug": "qwen4-max-preview",

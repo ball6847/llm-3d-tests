@@ -24,6 +24,11 @@ var BENCH_COLLECTIONS = [
     legacy: '2'
   },
   {
+    slug: 'aurora-knots-v2',
+    label: 'Aurora knots v2',
+    short: 'Knots v2'
+  },
+  {
     slug: 'llamacpp-expert-cache-viz',
     label: 'llama.cpp expert cache',
     short: 'Expert cache'
