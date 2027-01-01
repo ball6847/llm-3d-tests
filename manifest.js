@@ -71,12 +71,8 @@ var BENCH_MANIFEST = {
       "bytes": 14120
     },
     {
-      "slug": "meituan-longcat-2.6-flash-preview",
+      "slug": "meituan-longcat-2.6-flash-preview-high",
       "bytes": 27589
-    },
-    {
-      "slug": "meituan-longcat-2.6-flash-preview-high-20270101",
-      "bytes": 30295
     },
     {
       "slug": "mimo-v2.6-flash",
