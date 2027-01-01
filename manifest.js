@@ -287,6 +287,10 @@ var BENCH_MANIFEST = {
       "bytes": 43246
     },
     {
+      "slug": "ling-3.3-flash-high",
+      "bytes": 37072
+    },
+    {
       "slug": "meituan-longcat-2.5-high",
       "bytes": 27737
     },
