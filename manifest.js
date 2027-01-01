@@ -287,6 +287,10 @@ var BENCH_MANIFEST = {
   ],
   "aurora-knots-v2": [
     {
+      "slug": "meituan-longcat-2.5-high",
+      "bytes": 27737
+    },
+    {
       "slug": "meituan-longcat-2.6-flash-preview-high",
       "bytes": 33849
     }
