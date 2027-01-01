@@ -281,7 +281,7 @@ var BENCH_MANIFEST = {
       "bytes": 32730
     }
   ],
-  "aurora-knots-v2": [
+  "aurora-torus-v2": [
     {
       "slug": "deepseek-v4.1-flash-1214-routerplus-max",
       "bytes": 43246

@@ -24,8 +24,8 @@ var BENCH_COLLECTIONS = [
     legacy: '2'
   },
   {
-    slug: 'aurora-knots-v2',
-    label: 'Aurora knots v2',
+    slug: 'aurora-torus-v2',
+    label: 'Aurora torus v2',
     short: 'Knots v2'
   },
   {
